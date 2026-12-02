@@ -202,6 +202,7 @@ class MapView {
       }
       marker.point = point;
       marker.node.className = `map-marker${point.active ? " is-active" : ""}${point.draft ? " is-draft" : ""}`;
+      marker.node.classList.toggle("is-removal", Boolean(point.removal));
       if (!point.draft) {
         marker.node.setAttribute("aria-label", `${point.code} 좌석`);
         marker.node.title = point.code;
