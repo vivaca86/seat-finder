@@ -169,8 +169,21 @@ input[aria-invalid="true"] { border-color: #ad5146; }
 .floor-option:focus-visible { outline-offset: -2px; }
 .map-action { min-height: 35px; padding-inline: 10px; font-size: .875rem; }
 .map-action:disabled { border-color: var(--border); background: #f1f3f2; color: #61706c; }
-.map-spot-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.map-header-actions, .map-spot-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .spot-review { padding: 6px 13px 9px; color: #9a3931; font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.layout-toolbar { border-top: 1px solid #e5ebe8; padding: 9px 13px; background: #fbfcfb; }
+.layout-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.layout-row + .layout-row:not([hidden]) { margin-top: 7px; }
+.layout-row strong, #layout-step-label { min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.layout-toolbar select { min-height: 35px; padding: 0 7px; border: 1px solid #cddbd7; border-radius: 5px; color: #25423c; background: #fff; }
+.layout-toolbar .layout-delete { color: #9a3931; }
+.layout-properties { align-items: end; }
+.layout-properties label { margin: 0; font-size: .8125rem; }
+.layout-properties input { display: block; width: 5.4rem; height: 35px; padding-inline: 7px; }
+.layout-properties select { display: block; }
+.layout-properties #layout-label { width: 9rem; }
+body.is-layout-editing .workspace { display: block; }
+.is-layout-editing .map-footer { display: none; }
 .map-stage {
   position: relative;
   isolation: isolate;
@@ -183,7 +196,10 @@ body[data-mode="find"] .map-stage { height: auto; aspect-ratio: 1; border: 0; }
 .map-stage canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .map-stage canvas.is-spot-hovered { cursor: pointer; }
 body.is-placing-spot .map-stage canvas { cursor: crosshair; }
-.map-stage canvas.is-panning, body.is-placing-spot .map-stage canvas.is-panning { cursor: grabbing; }
+body.is-layout-editing .map-stage canvas { cursor: pointer; }
+body.is-placing-part .map-stage canvas { cursor: crosshair; }
+.map-stage canvas.is-panning, body.is-placing-spot .map-stage canvas.is-panning,
+body.is-layout-editing .map-stage canvas.is-panning { cursor: grabbing; }
 .map-stage canvas:focus-visible { outline-offset: -3px; }
 .map-label-layer, .marker-layer { position: absolute; inset: 0; pointer-events: none; }
 .map-area-label { position: absolute; z-index: 1; transform: translate(-50%, -50%); padding: 5px 9px; border: 1px solid #fff; border-radius: 7px; background: var(--accent); color: #fff; font-size: .875rem; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 6px #17483e2e; }
@@ -255,6 +271,11 @@ body.is-placing-spot .map-marker { pointer-events: none; }
   .map-header, .map-footer { padding-inline: 12px; }
   .map-stage { height: clamp(330px, 86vw, 490px); }
   .map-tools { right: 9px; bottom: 9px; }
+}
+
+@media (max-width: 500px) {
+  .map-header { flex-wrap: wrap; }
+  .map-header-actions { justify-content: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {

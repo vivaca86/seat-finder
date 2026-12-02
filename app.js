@@ -1,6 +1,6 @@
 const floors = new Map([
   ["4", { plan: floorPlan, spots: seatSpots, zones: ["4N", "4S"] }],
-  ...Object.entries(floorDrawings).map(([number, drawing]) => tracedFloorEntry(number, drawing))
+  ...Object.entries(additionalSeatCoordinates).map(([number, coordinates]) => additionalFloor(number, coordinates))
 ]);
 const initialFloor = floors.keys().next().value;
 const seatPrefix = /^([1-9]\d*)[ -]*([NS])/;
@@ -30,7 +30,7 @@ const ui = {
 
 const state = {
   mode: "find", floor: initialFloor, seats: [], customSpots: [], removedSpotIds: [], selectedId: null, query: "", draft: null,
-  spotEdit: null, confirming: false, busy: false
+  spotEdit: null, layoutEdit: null, objects: null, confirming: false, busy: false
 };
 const smallScreen = window.matchMedia("(max-width: 760px)");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -99,15 +99,17 @@ function readSeatData(floor = state.floor) {
     customSpots: JSON.parse(localStorage.getItem(keys.spots) ?? "[]"),
     removedSpotIds: []
   } : JSON.parse(raw);
-  const { seats, customSpots, removedSpotIds } = layout;
+  const { seats, customSpots, removedSpotIds, objects = null } = layout;
   if (!Array.isArray(seats) || !seats.every(seat => validSeat(seat, floor, zones)) ||
       !Array.isArray(removedSpotIds) || !removedSpotIds.every(id => typeof id === "string") ||
       !Array.isArray(customSpots) || customSpots.some(spot => !spot || typeof spot.id !== "string" ||
-        !Number.isFinite(spot.x) || !Number.isFinite(spot.y) || !zones.includes(spot.zone))) {
+        !Number.isFinite(spot.x) || !Number.isFinite(spot.y) || !zones.includes(spot.zone)) ||
+      (objects !== null && (!Array.isArray(objects) || !objects.every(isLayoutPart) ||
+        new Set(objects.map(object => object.id)).size !== objects.length))) {
     throw new Error("Invalid saved seat layout");
   }
   seats.sort((a, b) => codeOrder.compare(a.code, b.code));
-  return { seats, customSpots, removedSpotIds };
+  return { seats, customSpots, removedSpotIds, objects };
 }
 
 function refreshSeatData() {
@@ -191,7 +193,7 @@ function renderFloorPicker() {
   ui.mapCoverage.textContent = coverage ?? "";
   ui.mapCoverage.hidden = !coverage;
   ui.floorPicker.hidden = Boolean(state.spotEdit);
-  ui.floorToggle.disabled = state.busy || Boolean(state.draft);
+  ui.floorToggle.disabled = state.busy || Boolean(state.draft || state.layoutEdit?.action || state.layoutEdit?.properties);
   if (ui.floorPicker.hidden || ui.floorToggle.disabled) setFloorMenu(false);
   ui.mapPanel.setAttribute("aria-label", `${label} 좌석 지도`);
   ui.canvas.setAttribute("aria-label", `${label} 좌석 지도`);
@@ -217,8 +219,10 @@ function buildFloorOptions() {
 
 function setActiveFloor(number) {
   const floor = floors.get(number);
-  if (!floor || state.floor === number || state.busy || state.draft || state.spotEdit) return false;
-  Object.assign(state, { floor: number, seats: [], customSpots: [], removedSpotIds: [], selectedId: null });
+  if (!floor || state.floor === number || state.busy || state.draft || state.spotEdit ||
+      state.layoutEdit?.action || state.layoutEdit?.properties) return false;
+  Object.assign(state, { floor: number, seats: [], customSpots: [], removedSpotIds: [], selectedId: null, objects: null });
+  if (state.layoutEdit) resetLayoutEditor();
   refreshSeatData();
   mapView.setPlan(floor.plan);
   renderFloorPicker();
@@ -294,18 +298,19 @@ function presentQuery(query) {
 }
 
 function renderRegister() {
-  const { draft, spotEdit, confirming } = state;
+  const { draft, spotEdit, confirming, layoutEdit } = state;
   const awaitingSpot = Boolean(draft?.areaId);
   const removing = spotEdit?.mode === "remove";
   const removal = removing ? resolveSpotRemoval(spotEdit.point) : null;
   document.body.classList.toggle("is-point-entry", state.mode === "register" && !confirming);
   document.body.classList.toggle("is-placing-spot", spotEdit?.mode === "add");
-  ui.registerPanel.hidden = state.mode !== "register" || (!draft && ui.registerMessage.hidden);
+  ui.registerPanel.hidden = state.mode !== "register" || Boolean(layoutEdit) || (!draft && ui.registerMessage.hidden);
+  ui.registeredPanel.hidden = state.mode !== "register" || Boolean(layoutEdit);
   ui.registerHeading.hidden = !draft;
   ui.registerTitle.textContent = confirming ? "삭제 확인" : awaitingSpot ? "좌석 점 지정 필요" : draft?.id ? "좌석 수정" : "번호 입력";
   ui.mapTitle.hidden = !spotEdit;
   ui.mapTitle.textContent = removing ? "좌석 점 삭제" : "좌석 점 추가";
-  ui.spotTools.hidden = state.mode !== "register" || Boolean(spotEdit || draft);
+  ui.spotTools.hidden = state.mode !== "register" || Boolean(spotEdit || draft || layoutEdit);
   ui.spotActions.hidden = !spotEdit;
   ui.saveSpot.disabled = state.busy || !(removing ? removal : spotEdit?.point);
   ui.saveSpot.textContent = removing ? "이 좌석 삭제" : "이 위치에 추가";
@@ -314,6 +319,7 @@ function renderRegister() {
   const codes = removal?.seats.map(seat => seat.code).join(", ");
   showMessage(ui.spotReview, codes ? `함께 삭제될 번호 ${codes}` : "");
   renderFloorPicker();
+  renderLayoutEditor();
   ui.registerForm.hidden = !draft || confirming;
   ui.confirm.hidden = !confirming;
   if (!draft) return;
@@ -338,6 +344,7 @@ function renderPins() {
   const points = allSeatSpots();
   const selected = state.seats.find(seat => seat.id === state.selectedId);
   const searching = state.mode === "find";
+  const editing = Boolean(state.layoutEdit);
   const area = legacyArea(searching ? selected?.areaId : state.draft?.areaId);
   ui.landmarkLegend.hidden = !area;
   mapView.setLandmarkArea(area);
@@ -348,12 +355,14 @@ function renderPins() {
   const removing = state.spotEdit?.mode === "remove";
   if (!searching && !state.confirming) {
     targets = points;
-    if (!removing) {
+    if (!removing && !editing) {
       const occupied = new Set(pointSeats.filter(seat => seat.id !== pointDraft?.id).map(seat => claimedSpotId(seat, points)));
       targets = points.filter(spot => !occupied.has(spot.id));
     }
   }
-  mapView.setSeatLayout(points, targets);
+  mapView.setSeatLayout(points, targets, !editing);
+  const { selection, preview: partPreview } = layoutPainting();
+  mapView.setFloorParts(activeFloorParts(), selection, partPreview);
   const preview = state.spotEdit?.point;
   const label = removing ? "삭제 위치" : "추가 위치";
   const markerDraft = preview ? { ...preview, removal: removing, label: `${preview.zone} ${label}` } : pointDraft;
@@ -361,6 +370,7 @@ function renderPins() {
     const seat = state.seats.find(item => item.id === id);
     if (!seat) return;
     if (state.mode === "find") locateSeat(seat);
+    else if (state.layoutEdit) pickRegisteredLayoutSeat(seat);
     else if (state.spotEdit?.mode === "remove" && !state.busy) {
       const activePoints = allSeatSpots();
       const spotId = claimedSpotId(seat, activePoints);
@@ -376,6 +386,7 @@ function changeMode(mode) {
   state.mode = mode;
   state.draft = null;
   state.spotEdit = null;
+  state.layoutEdit = null;
   state.confirming = false;
   state.selectedId = null;
   state.query = "";
@@ -450,6 +461,10 @@ function selectDraft(location, value, pointerType) {
 
 function pickSeatLocation(point, pointerType) {
   if (state.mode !== "register" || state.busy || state.confirming) return;
+  if (state.layoutEdit) {
+    pickLayoutLocation(point, pointerType);
+    return;
+  }
   if (state.spotEdit?.mode === "add") {
     previewSpot(point, pointerType);
     return;
@@ -468,7 +483,7 @@ function pickSeatLocation(point, pointerType) {
 }
 
 function editSeat(seat) {
-  if (state.busy || state.confirming || state.spotEdit) return;
+  if (state.busy || state.confirming || state.spotEdit || state.layoutEdit) return;
   const area = legacyArea(seat.areaId);
   if (area) focusArea(area);
   else mapView.focus(seat);
@@ -501,6 +516,7 @@ function setBusy(value) {
   ui.saveSpot.disabled = value || !point || (state.spotEdit.mode === "remove" && !resolveSpotRemoval(point));
   ui.cancelSpot.disabled = value;
   renderFloorPicker();
+  renderLayoutEditor();
 }
 
 function removableSpot(draft) {
@@ -577,7 +593,7 @@ function finishSpotEdit(message = "") {
 }
 
 function startSpotEdit(mode) {
-  if (state.mode !== "register" || state.draft || state.spotEdit || state.busy) return;
+  if (state.mode !== "register" || state.draft || state.spotEdit || state.layoutEdit || state.busy) return;
   state.spotEdit = { mode, point: null };
   showMessage(ui.registerMessage, "");
   showMessage(ui.spotMessage, "");
@@ -825,6 +841,7 @@ window.addEventListener("storage", event => {
   if (event.key !== null && !Object.values(storageKeys()).includes(event.key)) return;
   refreshSeatData();
   if (state.spotEdit?.mode === "remove" && !resolveSpotRemoval(state.spotEdit.point)) state.spotEdit.point = null;
+  if (state.layoutEdit?.selected && !layoutSelection()) resetLayoutEditor();
   renderFind();
   renderRegister();
   renderRegistered();
@@ -833,6 +850,7 @@ window.addEventListener("storage", event => {
 
 refreshSeatData();
 buildFloorOptions();
+bindLayoutEditor();
 renderFind();
 renderRegister();
 renderRegistered();

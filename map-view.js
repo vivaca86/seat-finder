@@ -45,10 +45,18 @@ class MapView {
     this.fit();
   }
 
-  setSeatLayout(points, targets) {
+  setSeatLayout(points, targets, showTargets = true) {
     this.seatPoints = points;
     this.seatTargets = targets;
+    this.showSeatTargets = showTargets;
     if (!targets.length) this.canvas.classList.remove("is-spot-hovered");
+    this.requestDraw();
+  }
+
+  setFloorParts(parts, selection, preview) {
+    this.parts = parts;
+    this.partSelection = selection;
+    this.partPreview = preview;
     this.requestDraw();
   }
 
@@ -225,7 +233,7 @@ class MapView {
   }
 
   drawSeatTargets() {
-    if (!this.seatTargets.length) return;
+    if (!this.showSeatTargets || !this.seatTargets.length) return;
     const { ctx, scale } = this;
     const radius = this.seatTargetRadius / scale;
     const radiusX = radius / this.plan.horizontalScale;
@@ -274,7 +282,7 @@ class MapView {
     ctx.save();
     ctx.setTransform(scaleX * ratio, 0, 0, scale * ratio,
       (width / 2 - this.center.x * scaleX) * ratio, (height / 2 - this.center.y * scale) * ratio);
-    this.plan.draw(ctx, this.seatPoints);
+    this.plan.draw(ctx, this.seatPoints, this.parts, this.partSelection, this.partPreview);
     if (this.landmarkArea) this.plan.drawLandmarkArea(ctx, this.landmarkArea);
     this.drawSeatTargets();
     ctx.restore();

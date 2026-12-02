@@ -122,17 +122,6 @@ const floorPlan = (() => {
     return seatingAreas.some(area => area.zone === zone && pointInPolygon(area.points, point)) ? zone : null;
   }
 
-  function floorZone(point) {
-    return pointInPolygon(outline, point) ? sideAt(point) : null;
-  }
-
-  const colors = {
-    wall: "#728785", wallLight: "#a0b1ae", floor: "#fff", room: "#edf2f0",
-    opening: "#e8efee", openingLine: "#c3d2cf", furniture: "#dce5e2",
-    furnitureLine: "#869d97", furnitureSeat: "#f5f9f7", desk: "#e4ece9",
-    deskLine: "#92a7a0", deskSeam: "#a8bab4"
-  };
-
   const outline = [
     [envelope.left, envelope.top], [2668, envelope.top], [2668, 320],
     [2790, 320], [2790, envelope.top], [envelope.right, envelope.top],
@@ -187,275 +176,96 @@ const floorPlan = (() => {
     [[2313, 2342], [2313, 2433], [2262, 2465]], [[2313, 2433], [2363, 2465]]
   ];
 
-  function path(ctx, points, close = false) {
-    ctx.beginPath();
-    ctx.moveTo(...points[0]);
-    for (const point of points.slice(1)) ctx.lineTo(...point);
-    if (close) ctx.closePath();
+  // Keep the original fourth-floor seat coordinates while using the common drawing canvas.
+  const parts = new FloorParts();
+  const boardX = x => (x - frame.x) * boardSize / frame.width;
+  const boardY = y => (y - frame.y) * boardSize / frame.height;
+  const convertPaths = paths => paths.map(path => path.map(([x, y]) => [boardX(x), boardY(y)]));
+  const box = (kind, x, y, w, h, opts) =>
+    parts.box(kind, boardX(x), boardY(y), w * boardSize / frame.width, h * boardSize / frame.height, opts);
+  const dot = (kind, x, y, w, opts) => parts.dot(kind, boardX(x), boardY(y), w * boardSize / frame.height, opts);
+
+  parts.runs("wall", convertPaths([[...outline, outline[0]]]), 2.3);
+  box("opening", 633, 1050, 1219, 764, { shape: "east", curve: .68, label: "중앙 오픈 공간" });
+  box("opening", 293, 1043, 205, 768);
+  parts.runs("wall", convertPaths([
+    [[273, 1017], [1835, 1017]], [[1859, 275], [1859, 1024]],
+    [[1100, 274], [1100, 1010]], [[502, 1843], [1895, 1843], [1895, 1050]],
+    [[2620, 330], [2620, 858]], [[2600, 930], [2600, 1970]],
+    [[2585, 2010], [2585, 2540]], [[726, 2476], [726, 2568]]
+  ]), 1.3, { light: true });
+  for (const [x, y] of [[315, 285], [1908, 315], [340, 1014], [1055, 1014], [1900, 1037],
+    [345, 1848], [1060, 1848], [1893, 1852], [1884, 2532], [2553, 2518]]) {
+    dot("pillar", x, y, 47);
   }
 
-  function stroke(ctx, color, width) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.stroke();
+  const rooms = [
+    [280, 241, 320, 184], [2800, 280, 340, 162], [2668, 348, 117, 87],
+    [2714, 482, 418, 260, "공조실"], [2658, 754, 464, 147], [2648, 960, 458, 275],
+    [2646, 1259, 449, 121], [2646, 1538, 449, 121], [2636, 1670, 457, 271],
+    [2657, 1996, 430, 155], [2653, 2169, 416, 87], [2700, 2270, 362, 275, "공조실"],
+    [2040, 893, 406, 476], [2030, 1517, 410, 459], [322, 2256, 609, 317]
+  ];
+  for (const [x, y, w, h, label] of rooms) box("room", x, y, w, h, { label });
+  for (const [x, y, w, h, label] of [
+    [2671, 766, 105, 123], [2799, 768, 160, 117, "화장실"],
+    [2660, 974, 105, 93], [2776, 974, 153, 131], [2680, 1115, 252, 105],
+    [2654, 1686, 214, 76], [2654, 1774, 117, 151], [2734, 2016, 135, 111],
+    [2056, 1111, 243, 241, "회의실"], [2315, 1111, 116, 241], [492, 2281, 353, 195],
+    [2646, 1415, 449, 95, "엘리베이터 홀"]
+  ]) box("room", x, y, w, h, { light: true, label });
+
+  box("stairs", 2825, 298, 225, 121, { label: "계단" });
+  box("stairs", 524, 2316, 293, 130, { label: "계단" });
+  box("elevator", 2878, 2016, 191, 111);
+  for (const y of [1259, 1538]) {
+    for (const x of [2673, 2809, 2945]) box("elevator", x, y + 15, 111, 90);
   }
-
-  function block(ctx, x, y, width, height, fill = colors.room, line = colors.wallLight, radius = 6, weight = 5) {
-    ctx.beginPath();
-    ctx.roundRect(x, y, width, height, radius);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    if (line) stroke(ctx, line, weight);
+  for (const x of [2973, 3020, 3067]) box("room", x, 775, 43, 78, { light: true });
+  for (const y of [983, 1039, 1097, 1155]) box("room", 2957, y, 128, 49, { light: true });
+  for (const y of [1687, 1748, 1809, 1870]) box("room", 2883, y, 197, 50, { light: true });
+  for (const x of [2056, 2190, 2324]) {
+    box("room", x, 913, 109, 179, { light: true });
+    meetingLayout(parts, boardX(x + 28), boardY(940), 12, 33, 4);
   }
-
-  function circle(ctx, x, y, radius, fill, line, weight = 4) {
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, 2 * Math.PI);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    if (line) stroke(ctx, line, weight);
+  meetingLayout(parts, boardX(2345), boardY(1160), 12, 36, 4);
+  for (const [x, y] of [[2075, 1620], [2212, 1562], [2345, 1562]]) {
+    box("cabinet", x - 80, y + 83, 214, 48, { rotation: 90 });
   }
-
-  function label(ctx, value, x, y, size = 46, color = "#4f6661") {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(1 / horizontalScale, 1);
-    ctx.font = `600 ${size}px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = color;
-    ctx.fillText(value, 0, 0);
-    ctx.restore();
+  box("cabinet", 2080, 1882, 316, 50);
+  for (const [x, y] of [[2179, 608], [1069, 2123], [1758, 2120]]) focusBooth(parts, boardX(x), boardY(y));
+  for (const [x, y] of [[1335, 451], [1619, 453]]) {
+    dot("table", x, y, 162, { shape: "oval" });
+    dot("table", x, y, 94, { shape: "oval" });
   }
-
-  function drawFoundation(ctx) {
-    path(ctx, outline, true);
-    ctx.fillStyle = colors.floor;
-    ctx.fill();
-    stroke(ctx, colors.wall, 10);
-
-    const atrium = new Path2D("M 633 1050 L 1455 1050 C 1691 1050 1852 1220 1852 1435 C 1852 1653 1700 1814 1468 1814 L 633 1814 Z");
-    ctx.fillStyle = colors.opening;
-    ctx.fill(atrium);
-    ctx.save();
-    ctx.clip(atrium);
-    path(ctx, [[633, 1050], [1852, 1814]]);
-    stroke(ctx, colors.openingLine, 5);
-    path(ctx, [[633, 1814], [1852, 1050]]);
-    stroke(ctx, colors.openingLine, 5);
-    path(ctx, [[1061, 1050], [1061, 1814]]);
-    stroke(ctx, colors.openingLine, 5);
-    ctx.restore();
-    ctx.strokeStyle = colors.wall;
-    ctx.lineWidth = 8;
-    ctx.stroke(atrium);
-    label(ctx, "중앙 오픈 공간", 1284, 1552, 57);
-
-    path(ctx, [[293, 1043], [498, 1043], [498, 1811], [293, 1811]], true);
-    ctx.fillStyle = colors.opening;
-    ctx.fill();
-    stroke(ctx, colors.wallLight, 7);
-    for (const line of [[[293, 1043], [498, 1811]], [[498, 1043], [293, 1811]]]) {
-      path(ctx, line);
-      stroke(ctx, colors.openingLine, 5);
-    }
-
-    for (const line of [
-      [[273, 1017], [1835, 1017]], [[1859, 275], [1859, 1024]],
-      [[1100, 274], [1100, 1010]], [[502, 1843], [1895, 1843], [1895, 1050]],
-      [[2620, 330], [2620, 858]], [[2600, 930], [2600, 1970]],
-      [[2585, 2010], [2585, 2540]]
-    ]) {
-      path(ctx, line);
-      stroke(ctx, colors.wallLight, 5);
-    }
-    for (const [x, y] of [[315, 285], [1908, 315], [340, 1014], [1055, 1014], [1900, 1037], [345, 1848], [1060, 1848], [1893, 1852], [1884, 2532], [2553, 2518]]) {
-      circle(ctx, x, y, 24, "#edf3f0", colors.wall, 5);
-      block(ctx, x - 8, y - 8, 16, 16, colors.wallLight, null, 3);
-    }
+  for (const [x, y] of [[1337, 630], [1480, 634], [1622, 636]]) dot("table", x, y, 64, { shape: "oval" });
+  for (const [x, y] of [[372, 352], [1162, 408], [1162, 591], [1162, 771], [1801, 420], [1801, 602],
+    [1798, 775], [1340, 769], [1481, 777], [1627, 778], [1409, 335], [1550, 343],
+    [1133, 2053], [1823, 2054], [1136, 2461], [1822, 2459], [1832, 1097], [1826, 1784]]) {
+    dot("table", x, y, 35, { shape: "oval" });
   }
-
-  function stairs(ctx, x, y, width, height) {
-    block(ctx, x, y, width, height, colors.opening, colors.wall, 4, 5);
-    for (let step = 1; step < 13; step += 1) {
-      const position = x + width * step / 13;
-      path(ctx, [[position, y], [position, y + height]]);
-      stroke(ctx, colors.wallLight, 3.5);
-    }
-    path(ctx, [[x, y + height / 2], [x + width, y + height / 2]]);
-    stroke(ctx, colors.wall, 5);
+  box("sofa", 469, 316, 99, 49);
+  box("sofa", 316, 376, 77, 27);
+  for (const y of [930, 1900]) {
+    box("sofa", 1248, y, 158, 40);
+    box("sofa", 1560, y, 150, 40);
+    meetingLayout(parts, boardX(1411), boardY(y), 29, 10, 4);
   }
-
-  function elevatorBank(ctx, y) {
-    block(ctx, 2646, y, 449, 121, colors.room, colors.wall, 5, 7);
-    for (const x of [2673, 2809, 2945]) {
-      block(ctx, x, y + 15, 111, 90, "#f9fcfb", colors.wallLight, 3, 5);
-      path(ctx, [[x + 37, y + 105], [x + 74, y + 105]]);
-      stroke(ctx, colors.wall, 8);
-    }
+  for (const [x, y] of [[1122, 486], [1122, 666], [1763, 495], [1763, 674], [544, 1308],
+    [544, 1383], [550, 1531], [1099, 2293], [1099, 2360], [1780, 2289], [1780, 2356]]) {
+    box("cabinet", x, y, 76, 31);
   }
-
-  function drawRooms(ctx) {
-    block(ctx, 280, 241, 320, 184, colors.room, colors.wall, 25, 7);
-    block(ctx, 469, 316, 99, 49, colors.furniture, colors.furnitureLine, 7);
-    block(ctx, 316, 376, 77, 27, colors.furniture, colors.furnitureLine, 6);
-    circle(ctx, 372, 352, 19, colors.furniture, colors.furnitureLine, 4);
-
-    block(ctx, 2800, 280, 340, 162, colors.room, colors.wall, 6, 7);
-    stairs(ctx, 2825, 298, 225, 121);
-    label(ctx, "계단", 3080, 360, 34);
-    block(ctx, 2668, 348, 117, 87, colors.room, colors.wallLight);
-    block(ctx, 2714, 482, 418, 260, colors.room, colors.wall, 6, 7);
-    block(ctx, 2801, 564, 264, 125, "#dfe9e6", colors.wallLight);
-    label(ctx, "공조실", 2926, 614, 47);
-    block(ctx, 2658, 754, 464, 147, colors.room, colors.wall, 6, 7);
-    block(ctx, 2671, 766, 105, 123, "#f7f9f8", colors.wallLight);
-    block(ctx, 2799, 768, 160, 117, "#f7f9f8", colors.wallLight);
-    label(ctx, "화장실", 2877, 825, 40);
-    for (const x of [2973, 3020, 3067]) block(ctx, x, 775, 43, 78, colors.floor, colors.wallLight, 6, 4);
-
-    block(ctx, 2648, 960, 458, 275, colors.room, colors.wall, 5, 7);
-    block(ctx, 2660, 974, 105, 93, "#f7f9f8", colors.wallLight);
-    block(ctx, 2776, 974, 153, 131, "#f7f9f8", colors.wallLight);
-    block(ctx, 2680, 1115, 252, 105, "#f7f9f8", colors.wallLight);
-    for (const y of [983, 1039, 1097, 1155]) block(ctx, 2957, y, 128, 49, colors.floor, colors.wallLight, 10, 4);
-    elevatorBank(ctx, 1259);
-    label(ctx, "엘리베이터 홀", 2858, 1468, 49);
-    elevatorBank(ctx, 1538);
-    block(ctx, 2636, 1670, 457, 271, colors.room, colors.wall, 5, 7);
-    block(ctx, 2654, 1686, 214, 76, "#f7f9f8", colors.wallLight);
-    block(ctx, 2654, 1774, 117, 151, "#f7f9f8", colors.wallLight);
-    for (const y of [1687, 1748, 1809, 1870]) block(ctx, 2883, y, 197, 50, colors.floor, colors.wallLight, 9, 4);
-    block(ctx, 2657, 1996, 430, 155, colors.room, colors.wall, 5, 7);
-    block(ctx, 2734, 2016, 135, 111, "#f7f9f8", colors.wallLight);
-    block(ctx, 2878, 2016, 191, 111, "#f7f9f8", colors.wallLight);
-    label(ctx, "엘리베이터", 2966, 2076, 38);
-    block(ctx, 2653, 2169, 416, 87, colors.room, colors.wallLight);
-    block(ctx, 2700, 2270, 362, 275, colors.room, colors.wall, 6, 7);
-    block(ctx, 2787, 2338, 240, 161, "#dfe9e6", colors.wallLight);
-    label(ctx, "공조실", 2908, 2415, 46);
-
-    block(ctx, 2040, 893, 406, 476, colors.room, colors.wall, 23, 7);
-    for (const x of [2056, 2190, 2324]) {
-      block(ctx, x, 913, 109, 179, "#f7f9f8", colors.wallLight);
-      meetingTable(ctx, x + 28, 940, 58, 135, true);
-    }
-    block(ctx, 2056, 1111, 243, 241, "#f7f9f8", colors.wallLight);
-    block(ctx, 2315, 1111, 116, 241, "#f7f9f8", colors.wallLight);
-    meetingTable(ctx, 2345, 1160, 56, 145, true);
-    label(ctx, "회의실", 2177, 1229, 45);
-
-    block(ctx, 2030, 1517, 410, 459, "#f4f8f6", colors.wallLight, 25, 6);
-    for (const [x, y] of [[2075, 1620], [2212, 1562], [2345, 1562]]) {
-      block(ctx, x, y, 48, 214, colors.furniture, colors.furnitureLine);
-      for (let row = 1; row < 6; row += 1) {
-        path(ctx, [[x, y + row * 36], [x + 48, y + row * 36]]);
-        stroke(ctx, colors.furnitureLine, 3);
-      }
-    }
-    block(ctx, 2080, 1882, 316, 50, colors.furniture, colors.furnitureLine);
-
-    block(ctx, 322, 2256, 609, 317, colors.room, colors.wall, 5, 7);
-    block(ctx, 492, 2281, 353, 195, "#f8fbf9", colors.wallLight);
-    stairs(ctx, 524, 2316, 293, 130);
-    label(ctx, "계단", 670, 2380, 45);
-    path(ctx, [[726, 2476], [726, 2568]]);
-    stroke(ctx, colors.wallLight, 5);
-
-    for (const [x, y, width, height] of [[2179, 608, 146, 150], [1069, 2123, 137, 125], [1758, 2120, 130, 132]]) {
-      block(ctx, x, y, width, height, "#eff3f0", colors.wall, 26, 6);
-      block(ctx, x + 14, y + 16, width - 28, 31, colors.furniture, colors.furnitureLine, 7);
-      block(ctx, x + 14, y + 48, 29, height - 76, colors.furniture, colors.furnitureLine, 5);
-      block(ctx, x + width - 50, y + height - 44, 34, 27, colors.furnitureSeat, colors.furnitureLine, 5);
-    }
-  }
-
-  function chair(ctx, x, y, angle, seatColor, outlineColor, width = 29, height = 25) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    block(ctx, -width / 2, -height / 2, width, height, seatColor, outlineColor, 5, 3.6);
-    ctx.restore();
-  }
-
-  function roundTable(ctx, x, y, radius, seats) {
-    for (let index = 0; index < seats; index += 1) {
-      const angle = index * 2 * Math.PI / seats;
-      const distance = radius + 14;
-      chair(ctx, x + distance * Math.sin(angle), y + distance * Math.cos(angle), -angle, colors.furnitureSeat, colors.furnitureLine, 27, 23);
-    }
-    circle(ctx, x, y, radius, colors.furniture, colors.furnitureLine, 5);
-  }
-
-  function meetingTable(ctx, x, y, width, height, vertical = false) {
-    for (const progress of [0.14, 0.38, 0.62, 0.86]) {
-      if (vertical) {
-        for (const px of [x - 8, x + width + 8]) chair(ctx, px, y + height * progress, Math.PI / 2, colors.furnitureSeat, colors.furnitureLine, 23, 19);
-      } else {
-        for (const py of [y - 10, y + height + 10]) chair(ctx, x + width * progress, py, 0, colors.furnitureSeat, colors.furnitureLine, 24, 20);
-      }
-    }
-    block(ctx, x, y, width, height, colors.furniture, colors.furnitureLine, 10);
-  }
-
-  function drawLounge(ctx) {
-    for (const [x, y] of [[1335, 451], [1619, 453]]) {
-      circle(ctx, x, y, 82, "#dfebe2", "#a5b8a8", 4);
-      circle(ctx, x, y, 48, "#f7fbf7", "#a5b8a8", 5);
-    }
-    for (const [x, y] of [[1337, 630], [1480, 634], [1622, 636]]) {
-      circle(ctx, x, y, 32, colors.furniture, colors.furnitureLine, 5);
-    }
-    for (const [x, y] of [[1162, 408], [1162, 591], [1162, 771], [1801, 420], [1801, 602],
-      [1798, 775], [1340, 769], [1481, 777], [1627, 778], [1409, 335], [1550, 343],
-      [1133, 2053], [1823, 2054], [1136, 2461], [1822, 2459]]) {
-      circle(ctx, x, y, 16, colors.furniture, colors.furnitureLine, 5);
-    }
-    for (const [x, y] of [[1832, 1097], [1826, 1784]]) roundTable(ctx, x, y, 17, 3);
-    block(ctx, 1411, 930, 144, 42, colors.furniture, colors.furnitureLine, 10);
-    meetingTable(ctx, 1411, 1900, 144, 42);
-    for (const y of [930, 1900]) {
-      block(ctx, 1248, y + 1, 158, 40, colors.furniture, colors.furnitureLine, 14);
-      block(ctx, 1560, y + 1, 150, 40, colors.furniture, colors.furnitureLine, 14);
-    }
-    for (const [x, y] of [[1122, 486], [1122, 666], [1763, 495], [1763, 674], [544, 1308],
-      [544, 1383], [550, 1531], [1099, 2293], [1099, 2360], [1780, 2289], [1780, 2356]]) {
-      block(ctx, x, y, 76, 31, colors.furniture, colors.furnitureLine);
-    }
-  }
-
-  function drawDesks(ctx) {
-    for (const [color, width] of [[colors.deskLine, 60], [colors.desk, 52], [colors.deskSeam, 3.2]]) {
-      for (const run of deskRuns) {
-        path(ctx, run);
-        stroke(ctx, color, width);
-      }
-    }
-  }
-
-  function draw(ctx, mappedSeats) {
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    drawFoundation(ctx);
-    drawRooms(ctx);
-    drawLounge(ctx);
-    drawDesks(ctx);
-    for (const { x, y } of mappedSeats) {
-      block(ctx, x - 11, y - 10, 22, 20, colors.furnitureSeat, colors.furnitureLine, 5, 4);
-    }
-  }
+  parts.runs("desk", convertPaths(deskRuns), 12.5);
 
   function drawLandmarkArea(ctx, area) {
     const { x, y, width, height } = area.bounds;
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(x, y, width, height, 26);
-    ctx.fillStyle = "#3cb09548";
-    ctx.fill();
-    stroke(ctx, "#fff", 13);
-    stroke(ctx, "#287d6d", 7);
+    paintPart(ctx, "#3cb09548", "#fff", 13);
+    paintPart(ctx, null, "#287d6d", 7);
     ctx.restore();
   }
 
-  return { frame, horizontalScale, draw, seatZone, floorZone, landmarkAreas, drawLandmarkArea };
+  return objectFloor({ frame, horizontalScale, objects: parts.items, suggestZone: sideAt, seatZone, landmarkAreas, drawLandmarkArea });
 })();
