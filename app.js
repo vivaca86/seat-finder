@@ -1,5 +1,5 @@
 const floors = new Map([
-  ["4", { plan: floorPlan, spots: seatSpots, zones: ["4N", "4S"], fixedZones: true }],
+  ["4", { plan: floorPlan, spots: seatSpots, zones: ["4N", "4S"] }],
   ...Object.entries(floorDrawings).map(([number, drawing]) => tracedFloorEntry(number, drawing))
 ]);
 const initialFloor = floors.keys().next().value;
@@ -52,18 +52,11 @@ function codeKey(value) {
   return codeText(value).replace(/[\s-]/g, "");
 }
 
-function withoutZone(value) {
-  return codeText(value).replace(seatPrefix, "");
-}
-
 function checkedCode(input, zone) {
   const value = codeText(input);
   const prefix = seatPrefix.exec(value);
   const codeZone = prefix ? prefix[1] + prefix[2] : zone;
   const floor = floors.get(state.floor);
-  if (floor.fixedZones && codeZone !== zone) {
-    return { error: `선택한 위치의 번호는 ${zone}으로 시작해야 합니다.` };
-  }
   if (!floor.zones.includes(codeZone)) return { error: `${state.floor}층 좌석 번호를 입력하세요.` };
   const suffix = prefix ? value.slice(prefix[0].length) : value;
   if (!codeKey(suffix)) return { error: `${codeZone} 뒤의 좌석 번호를 입력하세요.` };
@@ -324,7 +317,11 @@ function renderRegister() {
   ui.registerForm.hidden = !draft || confirming;
   ui.confirm.hidden = !confirming;
   if (!draft) return;
-  ui.registerPrefix.textContent = draft.zone;
+  const { zones } = floors.get(state.floor);
+  if (ui.registerPrefix.options[0]?.value !== zones[0]) {
+    ui.registerPrefix.replaceChildren(...zones.map(zone => new Option(zone, zone)));
+  }
+  ui.registerPrefix.value = draft.zone;
   ui.save.textContent = draft.id ? "저장하기" : "등록하기";
   ui.save.disabled = state.busy || awaitingSpot;
   ui.showDelete.hidden = !draft.id && !removableSpot(draft);
@@ -433,13 +430,17 @@ function focusRegister(pointerType) {
   ui.register.setSelectionRange(end, end);
 }
 
+function clearRegisterMessage() {
+  ui.register.removeAttribute("aria-invalid");
+  showMessage(ui.registerMessage, "");
+}
+
 function selectDraft(location, value, pointerType) {
   state.draft = location;
   state.confirming = false;
   state.selectedId = null;
   ui.register.value = value;
-  ui.register.removeAttribute("aria-invalid");
-  showMessage(ui.registerMessage, "");
+  clearRegisterMessage();
   showMessage(ui.spotMessage, "");
   renderRegister();
   renderRegistered();
@@ -460,10 +461,10 @@ function pickSeatLocation(point, pointerType) {
     return;
   }
   const previous = state.draft;
-  const { id: spotId, x, y, zone } = spot;
-  const currentCode = ui.register.value;
-  const value = !previous ? "" : previous.zone === zone ? currentCode : withoutZone(currentCode);
-  selectDraft({ id: previous?.id ?? null, spotId, x, y, zone }, value, pointerType);
+  const { id: spotId, x, y } = spot;
+  const keepZone = Boolean(previous?.id || previous?.keepZone);
+  const zone = keepZone ? previous.zone : spot.zone;
+  selectDraft({ id: previous?.id ?? null, spotId, x, y, zone, keepZone }, previous ? ui.register.value : "", pointerType);
 }
 
 function editSeat(seat) {
@@ -471,7 +472,7 @@ function editSeat(seat) {
   const area = legacyArea(seat.areaId);
   if (area) focusArea(area);
   else mapView.focus(seat);
-  selectDraft({ ...seat }, seat.code.slice(2), "list");
+  selectDraft({ ...seat }, seat.code.slice(seat.zone.length), "list");
 }
 
 function closeDraft(message = "") {
@@ -489,6 +490,7 @@ function closeDraft(message = "") {
 
 function setBusy(value) {
   state.busy = value;
+  ui.registerPrefix.disabled = value;
   ui.save.disabled = value || Boolean(state.draft?.areaId);
   ui.deleteSeat.disabled = value;
   ui.cancelEdit.disabled = value;
@@ -702,9 +704,29 @@ ui.clearSearch.addEventListener("click", () => {
   ui.search.focus();
 });
 
-ui.register.addEventListener("input", () => {
-  ui.register.removeAttribute("aria-invalid");
-  showMessage(ui.registerMessage, "");
+function setDraftZone(zone) {
+  if (!state.draft || state.busy || state.confirming) return;
+  state.draft.zone = zone;
+  state.draft.keepZone = true;
+  ui.registerPrefix.value = zone;
+  renderPins();
+}
+
+function updateRegisterNumber(event) {
+  if (event.isComposing || !state.draft || state.busy) return;
+  clearRegisterMessage();
+  const value = codeText(ui.register.value);
+  const prefix = seatPrefix.exec(value);
+  if (prefix?.[1] !== state.floor) return;
+  ui.register.value = value.slice(prefix[0].length);
+  setDraftZone(prefix[1] + prefix[2]);
+}
+
+ui.register.addEventListener("input", updateRegisterNumber);
+ui.register.addEventListener("compositionend", updateRegisterNumber);
+ui.registerPrefix.addEventListener("change", () => {
+  clearRegisterMessage();
+  setDraftZone(ui.registerPrefix.value);
 });
 ui.cancelEdit.addEventListener("click", () => closeDraft());
 

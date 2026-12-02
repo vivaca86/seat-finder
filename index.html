@@ -47,8 +47,8 @@
         <form id="register-form" novalidate hidden>
           <label for="register-code">좌석 번호</label>
           <div class="prefixed-input">
-            <span id="register-prefix"></span>
-            <input id="register-code" type="text" placeholder="예: -012" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="register-prefix register-message">
+            <select id="register-prefix" aria-label="좌석 번호 N/S"></select>
+            <input id="register-code" type="text" placeholder="예: -012" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="register-message">
           </div>
           <div class="form-actions">
             <button type="submit" class="button button-primary" id="save-seat">등록하기</button>
