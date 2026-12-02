@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="4층 도면에서 좌석 번호로 위치를 찾고 좌석을 등록합니다.">
-  <title>4층 자리 찾기</title>
+  <meta name="description" content="층별 도면에서 좌석 번호로 위치를 찾고 좌석을 등록합니다.">
+  <title>자리 찾기</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
   <script defer src="floor-plan.js"></script>
@@ -70,9 +70,16 @@
       </section>
 
       <section class="panel map-panel" id="map-panel" aria-label="4층 좌석 지도" hidden>
-        <div class="map-header" id="map-header" hidden>
-          <h2 id="map-title">4층 도면</h2>
-          <div class="map-spot-actions" id="spot-tools" role="group" aria-label="좌석 점 관리">
+        <div class="map-header">
+          <div class="map-heading">
+            <div class="floor-picker" id="floor-picker">
+              <button type="button" class="button button-outline map-action floor-toggle" id="floor-toggle" aria-expanded="false" aria-controls="floor-list">4층 도면</button>
+              <ul class="floor-list" id="floor-list" aria-label="층 목록" hidden></ul>
+            </div>
+            <h2 id="map-title" hidden>4층 도면</h2>
+            <strong class="map-seat-code" id="map-seat-code" aria-live="polite" hidden></strong>
+          </div>
+          <div class="map-spot-actions" id="spot-tools" role="group" aria-label="좌석 점 관리" hidden>
             <button type="button" class="button button-outline map-action" id="start-spot">좌석 점 추가</button>
             <button type="button" class="button button-outline map-action" id="start-spot-removal">좌석 점 삭제</button>
           </div>

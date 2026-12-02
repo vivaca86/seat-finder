@@ -1,5 +1,5 @@
 class MapView {
-  constructor(stage, markerLayer, { pick, zoomChange }) {
+  constructor(stage, markerLayer, { plan, pick, zoomChange }) {
     this.canvas = stage.querySelector("canvas");
     this.ctx = this.canvas.getContext("2d");
     this.areaLabel = stage.querySelector(".map-area-label");
@@ -10,6 +10,7 @@ class MapView {
     this.pick = pick;
     this.zoomChange = zoomChange;
     this.pointers = new Map();
+    this.plan = plan;
     this.minZoom = 1;
     this.maxZoom = 12;
     this.fit();
@@ -21,22 +22,27 @@ class MapView {
   get height() { return this.canvas.clientHeight; }
 
   scaleFor(bounds, padding) {
-    const projectedWidth = bounds.width * floorPlan.horizontalScale;
+    const projectedWidth = bounds.width * this.plan.horizontalScale;
     return Math.max(0.01, Math.min((this.width - padding) / projectedWidth, (this.height - padding) / bounds.height));
   }
 
   get fitScale() {
-    return this.scaleFor(floorPlan.frame, this.width < 500 ? 24 : 44);
+    return this.scaleFor(this.plan.frame, this.width < 500 ? 24 : 44);
   }
 
   get scale() { return this.fitScale * this.zoom; }
 
-  get scaleX() { return this.scale * floorPlan.horizontalScale; }
+  get scaleX() { return this.scale * this.plan.horizontalScale; }
 
   get seatTargetRadius() { return Math.max(3.2, Math.min(8, this.scale * 13)); }
 
   seatTargetAt(point) {
-    return nearestSeatSpot(this.seatTargets, point, (this.seatTargetRadius + 1) / this.scale, floorPlan.horizontalScale);
+    return nearestSeatSpot(this.seatTargets, point, (this.seatTargetRadius + 1) / this.scale, this.plan.horizontalScale);
+  }
+
+  setPlan(plan) {
+    this.plan = plan;
+    this.fit();
   }
 
   setSeatLayout(points, targets) {
@@ -47,7 +53,7 @@ class MapView {
   }
 
   moveTo(point, zoom) {
-    const { x, y, width, height } = floorPlan.frame;
+    const { x, y, width, height } = this.plan.frame;
     this.center = {
       x: Math.max(x, Math.min(x + width, point.x)),
       y: Math.max(y, Math.min(y + height, point.y))
@@ -58,7 +64,7 @@ class MapView {
   }
 
   fit() {
-    const { x, y, width, height } = floorPlan.frame;
+    const { x, y, width, height } = this.plan.frame;
     this.moveTo({ x: x + width / 2, y: y + height / 2 }, this.minZoom);
   }
 
@@ -99,7 +105,7 @@ class MapView {
     const zoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.zoom * factor));
     const scale = this.fitScale * zoom;
     this.moveTo({
-      x: target.x - (destination.x - this.width / 2) / (scale * floorPlan.horizontalScale),
+      x: target.x - (destination.x - this.width / 2) / (scale * this.plan.horizontalScale),
       y: target.y - (destination.y - this.height / 2) / scale
     }, zoom);
   }
@@ -222,7 +228,7 @@ class MapView {
     if (!this.seatTargets.length) return;
     const { ctx, scale } = this;
     const radius = this.seatTargetRadius / scale;
-    const radiusX = radius / floorPlan.horizontalScale;
+    const radiusX = radius / this.plan.horizontalScale;
     ctx.save();
     ctx.fillStyle = "#fff";
     ctx.strokeStyle = "#126358";
@@ -268,8 +274,8 @@ class MapView {
     ctx.save();
     ctx.setTransform(scaleX * ratio, 0, 0, scale * ratio,
       (width / 2 - this.center.x * scaleX) * ratio, (height / 2 - this.center.y * scale) * ratio);
-    floorPlan.draw(ctx, this.seatPoints);
-    if (this.landmarkArea) floorPlan.drawLandmarkArea(ctx, this.landmarkArea);
+    this.plan.draw(ctx, this.seatPoints);
+    if (this.landmarkArea) this.plan.drawLandmarkArea(ctx, this.landmarkArea);
     this.drawSeatTargets();
     ctx.restore();
     this.areaLabel.hidden = !this.landmarkArea;
