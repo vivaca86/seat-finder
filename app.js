@@ -1,6 +1,7 @@
 const storageKey = "seat-finder.floor-4.v1";
 const spotStorageKey = "seat-finder.floor-4.custom-spots.v1";
 const layoutStorageKey = "seat-finder.floor-4.layout.v2";
+const floorNumber = "4";
 const codeOrder = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
 const legacyAreas = new Map(floorPlan.landmarkAreas.map(area => [area.id, area]));
 const byId = id => document.getElementById(id);
@@ -9,16 +10,14 @@ const ui = {
   registerPageTitle: byId("register-page-title"),
   findPanel: byId("find-panel"), searchForm: byId("search-form"), search: byId("search-code"),
   clearSearch: byId("clear-search"), searchMessage: byId("search-message"), result: byId("search-result"),
-  registerPanel: byId("register-panel"), registerTitle: byId("register-title"),
-  pickHintText: byId("pick-hint-text"), draftArea: byId("draft-area"), registerHelp: byId("register-help"),
-  pickHint: byId("pick-hint"), registerForm: byId("register-form"), register: byId("register-code"),
-  registerMessage: byId("register-message"), draftZone: byId("draft-zone"), draftLocation: byId("draft-location"),
+  registerPanel: byId("register-panel"), registerHeading: byId("register-heading"), registerTitle: byId("register-title"),
+  registerForm: byId("register-form"), register: byId("register-code"), registerMessage: byId("register-message"),
   registerPrefix: byId("register-prefix"),
   save: byId("save-seat"), cancelEdit: byId("cancel-edit"), showDelete: byId("show-delete"),
   confirm: byId("delete-confirm"), deleteQuestion: byId("delete-question"),
   cancelDelete: byId("cancel-delete"), deleteSeat: byId("delete-seat"),
   registeredPanel: byId("registered-panel"), count: byId("registered-count"), registeredList: byId("registered-list"),
-  mapPanel: byId("map-panel"), mapHeader: byId("map-header"), mapFooter: byId("map-footer"),
+  mapPanel: byId("map-panel"), mapHeader: byId("map-header"), mapTitle: byId("map-title"), mapFooter: byId("map-footer"),
   stage: byId("map-stage"), canvas: byId("floor-map"), spotMessage: byId("spot-message"),
   spotTools: byId("spot-tools"), startSpot: byId("start-spot"), startSpotRemoval: byId("start-spot-removal"),
   spotActions: byId("spot-actions"), saveSpot: byId("save-spot"), cancelSpot: byId("cancel-spot"), spotReview: byId("spot-review"),
@@ -162,6 +161,10 @@ function findMatches(query) {
   return exact ? [exact] : state.seats.filter(seat => codeKey(seat.code).includes(query));
 }
 
+function requestedFloor(query) {
+  return /^([1-9]\d*)(?:층|F)$/.exec(query)?.[1] ?? null;
+}
+
 function renderFind() {
   ui.clearSearch.hidden = !ui.search.value;
   if (state.mode !== "find") {
@@ -169,14 +172,21 @@ function renderFind() {
     return;
   }
   const seat = state.seats.find(entry => entry.id === state.selectedId);
-  ui.mapPanel.hidden = !seat;
+  const floor = requestedFloor(state.query);
+  const hasFloorPlan = floor === floorNumber;
+  ui.mapPanel.hidden = !seat && !hasFloorPlan;
   ui.findPanel.hidden = !seat && !state.query && ui.searchMessage.hidden;
   if (seat) {
     const area = legacyAreas.get(seat.areaId);
     const banner = element("div", "result-found");
-    banner.append(element("span", "", "4층"), element("strong", "", seat.code));
+    banner.append(element("span", "", `${floorNumber}층`), element("strong", "", seat.code));
     ui.result.replaceChildren(banner);
     if (area) ui.result.append(element("p", "result-landmark", `${area.label} · ${area.landmark}`));
+    return;
+  }
+  if (floor) {
+    ui.result.replaceChildren(hasFloorPlan ? element("p", "result-found", `${floor}층 도면`) :
+      element("p", "empty-copy", `${floor}층 도면이 아직 없습니다.`));
     return;
   }
 
@@ -192,6 +202,15 @@ function renderFind() {
   }
 }
 
+function presentQuery(query) {
+  const fitFloor = requestedFloor(query) === floorNumber && (ui.mapPanel.hidden || Boolean(state.selectedId) || query !== state.query);
+  state.query = query;
+  state.selectedId = null;
+  renderFind();
+  renderPins();
+  if (fitFloor) mapView.fit();
+}
+
 function renderRegister() {
   const { draft, spotEdit, confirming } = state;
   const awaitingSpot = Boolean(draft?.areaId);
@@ -199,7 +218,10 @@ function renderRegister() {
   const removal = removing ? resolveSpotRemoval(spotEdit.point) : null;
   document.body.classList.toggle("is-point-entry", state.mode === "register" && !confirming);
   document.body.classList.toggle("is-placing-spot", spotEdit?.mode === "add");
-  ui.registerTitle.textContent = removing ? "좌석 점 삭제" : spotEdit ? "좌석 점 추가" : draft ? (draft.id ? "좌석 수정" : "번호 입력") : "좌석 선택";
+  ui.registerPanel.hidden = state.mode !== "register" || (!draft && ui.registerMessage.hidden);
+  ui.registerHeading.hidden = !draft;
+  ui.registerTitle.textContent = confirming ? "삭제 확인" : awaitingSpot ? "좌석 점 지정 필요" : draft?.id ? "좌석 수정" : "번호 입력";
+  ui.mapTitle.textContent = removing ? "좌석 점 삭제" : spotEdit ? "좌석 점 추가" : `${floorNumber}층 도면`;
   ui.spotTools.hidden = Boolean(spotEdit || draft);
   ui.spotActions.hidden = !spotEdit;
   ui.saveSpot.disabled = state.busy || !(removing ? removal : spotEdit?.point);
@@ -208,23 +230,10 @@ function renderRegister() {
   ui.saveSpot.classList.toggle("button-primary", !removing);
   const codes = removal?.seats.map(seat => seat.code).join(", ");
   showMessage(ui.spotReview, codes ? `함께 삭제될 번호 ${codes}` : "");
-  ui.pickHint.hidden = confirming || (Boolean(draft) && !awaitingSpot);
-  if (removing) {
-    ui.pickHintText.textContent = removal ? "선택한 좌석을 확인한 뒤 삭제하세요." : "도면에서 삭제할 좌석 점을 선택하세요.";
-  } else if (spotEdit) {
-    ui.pickHintText.textContent = spotEdit.point ? "선택한 위치를 확인한 뒤 추가하세요." : "도면에서 실제 좌석이 있는 위치를 선택하세요.";
-  } else {
-    ui.pickHintText.textContent = awaitingSpot ? "이 번호를 지정할 좌석 점을 선택하세요." : "도면에 표시된 좌석 점을 선택하세요.";
-  }
   ui.registerForm.hidden = !draft || confirming;
   ui.confirm.hidden = !confirming;
   if (!draft) return;
-  ui.draftArea.hidden = awaitingSpot;
-  ui.registerHelp.hidden = awaitingSpot;
-  ui.draftZone.textContent = draft.zone;
-  ui.draftZone.dataset.zone = draft.zone;
   ui.registerPrefix.textContent = draft.zone;
-  ui.draftLocation.textContent = draft.zone === "4N" ? "북쪽 좌석" : "남쪽 좌석";
   ui.save.textContent = draft.id ? "저장하기" : "등록하기";
   ui.save.disabled = state.busy || awaitingSpot;
   ui.showDelete.hidden = !draft.id && !removableSpot(draft);
@@ -290,7 +299,6 @@ function changeMode(mode) {
   ui.mode.querySelector(".icon").className = `icon ${registering ? "icon-search" : "icon-menu"}`;
   ui.searchForm.hidden = registering;
   ui.registerPageTitle.hidden = !registering;
-  ui.registerPanel.hidden = !registering;
   ui.registeredPanel.hidden = !registering;
   ui.mapPanel.hidden = !registering;
   ui.mapHeader.hidden = !registering;
@@ -441,7 +449,7 @@ function previewSpot(point, pointerType) {
   const position = { x: Math.round(point.x), y: Math.round(point.y) };
   const zone = floorPlan.floorZone(position);
   let message = "";
-  if (!zone) message = "도면 안에서 좌석 위치를 선택하세요.";
+  if (!zone) message = "도면 밖입니다.";
   else if (spotAlreadyMarked(position, state.seats, allSeatSpots())) message = "이미 좌석 점이 표시된 위치입니다.";
 
   state.spotEdit.point = message ? null : { ...position, zone };
@@ -516,7 +524,7 @@ ui.saveSpot.addEventListener("click", async () => {
       renderRegistered();
       renderPins();
     } else {
-      finishSpotEdit(removing ? "선택한 좌석을 삭제했습니다." : "좌석 점을 추가했습니다. 점을 눌러 번호를 등록할 수 있습니다.");
+      finishSpotEdit(removing ? "선택한 좌석을 삭제했습니다." : "좌석 점을 추가했습니다.");
     }
   } catch {
     showMessage(ui.spotMessage, "좌석 점을 반영할 수 없습니다. 브라우저의 저장 공간을 확인하세요.", "error");
@@ -527,50 +535,50 @@ ui.saveSpot.addEventListener("click", async () => {
 });
 
 ui.mode.addEventListener("click", () => changeMode(state.mode === "find" ? "register" : "find"));
-ui.search.addEventListener("input", event => {
+function updateSearchInput(event) {
+  if (event.isComposing) return;
   ui.search.removeAttribute("aria-invalid");
   showMessage(ui.searchMessage, "");
   const query = codeKey(ui.search.value);
-  const exact = query && !event.isComposing && state.seats.find(seat => codeKey(seat.code) === query);
+  if (requestedFloor(query)) {
+    presentQuery(query);
+    return;
+  }
+  const exact = query && state.seats.find(seat => codeKey(seat.code) === query);
   if (exact) {
     state.query = query;
     locateSeat(exact, false);
   } else {
-    state.query = "";
-    state.selectedId = null;
-    renderFind();
-    renderPins();
+    presentQuery("");
   }
-});
+}
+ui.search.addEventListener("input", updateSearchInput);
+ui.search.addEventListener("compositionend", updateSearchInput);
 ui.searchForm.addEventListener("submit", event => {
   event.preventDefault();
-  state.query = codeKey(ui.search.value);
-  if (!state.query) {
+  const query = codeKey(ui.search.value);
+  if (!query) {
     ui.search.setAttribute("aria-invalid", "true");
-    showMessage(ui.searchMessage, "좌석 번호를 입력하세요.", "error");
+    showMessage(ui.searchMessage, "좌석 번호 또는 층을 입력하세요.", "error");
     ui.search.focus();
   } else {
-    const matches = findMatches(state.query);
+    ui.search.removeAttribute("aria-invalid");
+    showMessage(ui.searchMessage, "");
+    const matches = requestedFloor(query) ? [] : findMatches(query);
     if (matches.length === 1) {
+      state.query = query;
       locateSeat(matches[0]);
       return;
     }
-    ui.search.removeAttribute("aria-invalid");
-    showMessage(ui.searchMessage, "");
   }
-  state.selectedId = null;
-  renderFind();
-  renderPins();
+  presentQuery(query);
 });
 
 ui.clearSearch.addEventListener("click", () => {
   ui.search.value = "";
-  state.query = "";
-  state.selectedId = null;
   ui.search.removeAttribute("aria-invalid");
   showMessage(ui.searchMessage, "");
-  renderFind();
-  renderPins();
+  presentQuery("");
   ui.search.focus();
 });
 
@@ -670,10 +678,6 @@ ui.deleteSeat.addEventListener("click", async () => {
 ui.zoomIn.addEventListener("click", () => mapView.zoomAt(1.4));
 ui.zoomOut.addEventListener("click", () => mapView.zoomAt(1 / 1.4));
 ui.reset.addEventListener("click", () => mapView.fit());
-
-if (window.matchMedia("(pointer: coarse)").matches) {
-  byId("map-help").textContent = "손가락으로 이동 · 두 손가락으로 확대";
-}
 
 window.addEventListener("storage", event => {
   if (![layoutStorageKey, storageKey, spotStorageKey, null].includes(event.key)) return;

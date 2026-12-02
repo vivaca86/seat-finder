@@ -17,9 +17,9 @@
   <header class="site-header">
     <div class="shell header-row">
       <form id="search-form" class="toolbar-search" role="search" novalidate>
-        <label for="search-code" class="sr-only">좌석 번호</label>
+        <label for="search-code" class="sr-only">좌석 번호 또는 층</label>
         <div class="search-field">
-          <input id="search-code" type="text" placeholder="좌석 번호 입력" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-describedby="search-message">
+          <input id="search-code" type="text" placeholder="좌석 번호 또는 층" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-describedby="search-message">
           <button type="button" class="icon-button" id="clear-search" aria-label="검색어 지우기" hidden><span class="icon icon-close" aria-hidden="true"></span></button>
           <button type="submit" class="icon-button search-submit" aria-label="찾기" title="찾기"><span class="icon icon-search" aria-hidden="true"></span></button>
         </div>
@@ -39,24 +39,15 @@
       </div>
 
       <section class="panel primary-panel" id="register-panel" aria-labelledby="register-title" hidden>
-        <div class="panel-heading">
+        <div class="panel-heading" id="register-heading">
           <h2 id="register-title">번호 입력</h2>
         </div>
-        <div class="pick-hint" id="pick-hint">
-          <span class="legend-target" aria-hidden="true"></span>
-          <p id="pick-hint-text">지도에 표시된 좌석 점을 선택하세요.</p>
-        </div>
         <form id="register-form" novalidate hidden>
-          <div class="location-line" id="draft-area">
-            <span class="zone-tag" id="draft-zone"></span>
-            <span id="draft-location"></span>
-          </div>
           <label for="register-code">좌석 번호</label>
           <div class="prefixed-input">
-            <span id="register-prefix" aria-hidden="true"></span>
-            <input id="register-code" type="text" placeholder="예: -012" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="draft-area register-help register-message">
+            <span id="register-prefix"></span>
+            <input id="register-code" type="text" placeholder="예: -012" maxlength="48" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-describedby="register-prefix register-message">
           </div>
-          <p class="field-help" id="register-help">다른 좌석 점을 눌러 위치를 다시 선택할 수 있습니다.</p>
           <div class="form-actions">
             <button type="submit" class="button button-primary" id="save-seat">등록하기</button>
             <button type="button" class="button button-outline" id="cancel-edit">취소</button>
@@ -76,12 +67,11 @@
       <section class="panel secondary-panel" id="registered-panel" aria-labelledby="registered-title" hidden>
         <div class="registered-heading"><h2 id="registered-title">등록된 좌석</h2><span class="seat-count" id="registered-count">0석</span></div>
         <div id="registered-list"></div>
-        <p class="storage-note">이 브라우저에 저장됩니다.</p>
       </section>
 
       <section class="panel map-panel" id="map-panel" aria-label="4층 좌석 지도" hidden>
         <div class="map-header" id="map-header" hidden>
-          <h2>4층 도면</h2>
+          <h2 id="map-title">4층 도면</h2>
           <div class="map-spot-actions" id="spot-tools" role="group" aria-label="좌석 점 관리">
             <button type="button" class="button button-outline map-action" id="start-spot">좌석 점 추가</button>
             <button type="button" class="button button-outline map-action" id="start-spot-removal">좌석 점 삭제</button>
@@ -93,7 +83,7 @@
         </div>
         <p class="spot-review" id="spot-review" role="status" hidden></p>
         <div class="map-stage" id="map-stage">
-          <canvas id="floor-map" tabindex="0" aria-label="4층 좌석 지도" aria-describedby="map-keyboard map-help"></canvas>
+          <canvas id="floor-map" tabindex="0" aria-label="4층 좌석 지도" aria-describedby="map-keyboard"></canvas>
           <div class="map-label-layer" aria-hidden="true">
             <span class="map-area-label" id="map-area-label" hidden></span>
           </div>
@@ -112,7 +102,6 @@
             <li><span class="legend-seat" aria-hidden="true"></span>등록 좌석</li>
             <li id="landmark-legend" hidden><span class="legend-landmark" aria-hidden="true"></span>안내 구역</li>
           </ul>
-          <p id="map-help" class="map-help">드래그로 이동 <span aria-hidden="true">·</span> 스크롤로 확대</p>
           <p id="map-keyboard" class="sr-only">방향키로 이동하고 +와 - 키로 확대하거나 축소합니다. Enter 키로 도면 중앙의 위치나 좌석 점을 선택할 수 있습니다.</p>
         </div>
       </section>

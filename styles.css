@@ -55,6 +55,10 @@ body[data-mode="find"] .page { padding-top: 13px; }
   gap: 14px 18px;
 }
 body[data-mode="find"] .workspace { display: block; }
+body[data-mode="register"] .workspace:has(#register-panel[hidden]) {
+  grid-template-areas: "secondary map" ". map";
+  grid-template-rows: auto 1fr;
+}
 .panel {
   min-width: 0;
   background: var(--surface);
@@ -106,10 +110,9 @@ input[aria-invalid="true"] { border-color: #ad5146; }
 .prefixed-input { display: flex; align-items: stretch; }
 .prefixed-input span { display: grid; place-items: center; flex: none; width: 46px; border: 1px solid #cddbd7; border-right: 0; border-radius: 5px 0 0 5px; background: #f1f4f3; color: #235c51; font-weight: 700; }
 .prefixed-input input { min-width: 0; border-radius: 0 5px 5px 0; }
-.field-message, .field-help { margin-top: 9px; color: var(--muted); font-size: .875rem; line-height: 1.52; overflow-wrap: anywhere; }
+.field-message { margin-top: 9px; color: var(--muted); font-size: .875rem; line-height: 1.52; overflow-wrap: anywhere; }
 .field-message[data-kind="error"] { color: #a13930; }
 .field-message[data-kind="success"] { color: #126358; }
-.field-help { font-size: .8125rem; }
 .register-message:not([hidden]) { padding: 9px 10px; border-radius: 8px; background: #f1f7f5; }
 .register-message[data-kind="error"] { background: #fbefec; }
 
@@ -144,16 +147,12 @@ input[aria-invalid="true"] { border-color: #ad5146; }
 .zone-tag[data-zone="4N"] { background: var(--blue-soft); color: #275f96; }
 .zone-tag[data-zone="4S"] { background: #f8ece7; color: #8f4b3b; }
 
-.pick-hint { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: .875rem; line-height: 1.6; word-break: keep-all; }
-.pick-hint .legend-target { flex: none; margin-top: 6px; }
-.location-line { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; color: #395950; font-size: .875rem; }
 .form-actions { display: flex; gap: 7px; margin-top: 12px; }
 .form-actions .button:first-child { flex: 1; }
 .delete-link { color: #9a3931; margin-top: 9px; }
 .delete-confirm { padding: 12px; border-radius: 9px; background: #faeeeb; color: #782f29; font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere; }
 .registered-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; }
 .seat-count { color: #41615a; font-size: .875rem; font-weight: 700; }
-.storage-note { margin-top: 12px; color: var(--muted); font-size: .8125rem; }
 .app-notice { margin-top: 14px; color: #9d3f35; font-size: .875rem; }
 
 .map-header { min-height: 54px; padding: 8px 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -196,7 +195,6 @@ body.is-point-entry #floor-map:focus-visible ~ .map-crosshair { display: block; 
 .legend-target { width: 11px; height: 11px; border: 1.5px solid #126358; border-radius: 50%; background: #fff; }
 .legend-seat { width: 11px; height: 11px; border-radius: 50%; background: var(--accent); border: 2px solid #c9e5dc; }
 .legend-landmark { width: 17px; height: 12px; border-radius: 3px; background: #d4ede6; border: 1px solid #287d6d; }
-.map-help { font-size: .8125rem; color: var(--muted); white-space: nowrap; }
 
 .map-marker { position: absolute; display: grid; place-items: center; width: 22px; height: 22px; transform: translate(-50%, -50%); border-radius: 50%; border: 0; padding: 0; color: var(--accent); background: transparent; pointer-events: auto; }
 .map-marker::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid white; background: var(--accent); box-shadow: 0 1px 4px #142a2680; }
@@ -242,9 +240,9 @@ body.is-placing-spot .map-marker { pointer-events: none; }
   .header-row { min-height: 58px; }
   .page { padding-block: 11px 24px; }
   .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "map" "secondary"; grid-template-rows: auto; gap: 13px; }
+  body[data-mode="register"] .workspace:has(#register-panel[hidden]) { grid-template-areas: "map" "secondary"; grid-template-rows: auto; }
   .map-header, .map-footer { padding-inline: 12px; }
   .map-stage { height: clamp(330px, 86vw, 490px); }
-  .map-help { white-space: normal; }
   .map-tools { right: 9px; bottom: 9px; }
 }
 
