@@ -1,6 +1,9 @@
 const floorPlan = (() => {
   // Coordinates use the same reference for the photo, the drawing, and saved seats.
   const frame = { x: 182, y: 158, width: 3060, height: 2498 };
+  const envelope = { left: 258, top: 218, right: 3164, bottom: 2591 };
+  // A square drawing, with saved positions still expressed in the reference coordinates.
+  const horizontalScale = (envelope.bottom - envelope.top) / (envelope.right - envelope.left);
   const divider = [
     [182, 1478], [230, 1471], [300, 1467], [1300, 1467], [1400, 1462],
     [1500, 1452], [1600, 1450], [1700, 1434], [1800, 1420], [1900, 1406],
@@ -131,9 +134,10 @@ const floorPlan = (() => {
   };
 
   const outline = [
-    [258, 218], [608, 220], [1100, 232], [1829, 248], [2666, 259], [2667, 320],
-    [2790, 320], [2795, 267], [3164, 267], [3100, 2580], [2726, 2580],
-    [2715, 2530], [2595, 2530], [2595, 2578], [312, 2591]
+    [envelope.left, envelope.top], [2668, envelope.top], [2668, 320],
+    [2790, 320], [2790, envelope.top], [envelope.right, envelope.top],
+    [envelope.right, envelope.bottom], [2715, envelope.bottom], [2715, 2530],
+    [2595, 2530], [2595, envelope.bottom], [envelope.left, envelope.bottom]
   ];
 
   // Desk runs follow the connected worktops visible in the reference.
@@ -213,11 +217,15 @@ const floorPlan = (() => {
   }
 
   function label(ctx, value, x, y, size = 46, color = "#4f6661") {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1 / horizontalScale, 1);
     ctx.font = `600 ${size}px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = color;
-    ctx.fillText(value, x, y);
+    ctx.fillText(value, 0, 0);
+    ctx.restore();
   }
 
   function drawFoundation(ctx) {
@@ -226,14 +234,14 @@ const floorPlan = (() => {
     ctx.fill();
     stroke(ctx, colors.wall, 10);
 
-    const atrium = new Path2D("M 633 1050 L 1455 1050 C 1691 1050 1852 1220 1852 1435 C 1852 1653 1700 1814 1468 1814 L 638 1814 Z");
+    const atrium = new Path2D("M 633 1050 L 1455 1050 C 1691 1050 1852 1220 1852 1435 C 1852 1653 1700 1814 1468 1814 L 633 1814 Z");
     ctx.fillStyle = colors.opening;
     ctx.fill(atrium);
     ctx.save();
     ctx.clip(atrium);
     path(ctx, [[633, 1050], [1852, 1814]]);
     stroke(ctx, colors.openingLine, 5);
-    path(ctx, [[638, 1814], [1852, 1050]]);
+    path(ctx, [[633, 1814], [1852, 1050]]);
     stroke(ctx, colors.openingLine, 5);
     path(ctx, [[1061, 1050], [1061, 1814]]);
     stroke(ctx, colors.openingLine, 5);
@@ -243,17 +251,17 @@ const floorPlan = (() => {
     ctx.stroke(atrium);
     label(ctx, "중앙 오픈 공간", 1284, 1552, 57);
 
-    path(ctx, [[283, 1043], [488, 1043], [505, 1811], [303, 1811]], true);
+    path(ctx, [[293, 1043], [498, 1043], [498, 1811], [293, 1811]], true);
     ctx.fillStyle = colors.opening;
     ctx.fill();
     stroke(ctx, colors.wallLight, 7);
-    for (const line of [[[283, 1043], [505, 1811]], [[488, 1043], [303, 1811]]]) {
+    for (const line of [[[293, 1043], [498, 1811]], [[498, 1043], [293, 1811]]]) {
       path(ctx, line);
       stroke(ctx, colors.openingLine, 5);
     }
 
     for (const line of [
-      [[273, 1007], [1835, 1024]], [[1859, 275], [1859, 1024]],
+      [[273, 1017], [1835, 1017]], [[1859, 275], [1859, 1024]],
       [[1100, 274], [1100, 1010]], [[502, 1843], [1895, 1843], [1895, 1050]],
       [[2620, 330], [2620, 858]], [[2600, 930], [2600, 1970]],
       [[2585, 2010], [2585, 2540]]
@@ -449,5 +457,5 @@ const floorPlan = (() => {
     ctx.restore();
   }
 
-  return { frame, draw, seatZone, floorZone, landmarkAreas, drawLandmarkArea };
+  return { frame, horizontalScale, draw, seatZone, floorZone, landmarkAreas, drawLandmarkArea };
 })();

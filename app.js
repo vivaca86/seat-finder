@@ -95,8 +95,7 @@ function readCustomSpots() {
   if (raw === null) return [];
   const spots = JSON.parse(raw);
   if (!Array.isArray(spots) || spots.some(spot => !spot || typeof spot.id !== "string" ||
-      !Number.isFinite(spot.x) || !Number.isFinite(spot.y) ||
-      !["4N", "4S"].includes(spot.zone) || floorPlan.floorZone(spot) !== spot.zone)) {
+      !Number.isFinite(spot.x) || !Number.isFinite(spot.y) || !["4N", "4S"].includes(spot.zone))) {
     throw new Error("Invalid saved seat locations");
   }
   return spots;

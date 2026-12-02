@@ -53,11 +53,11 @@ const seatSpots = [
 ].map(([x, y]) => ({ id: `${x}:${y}`, x, y, zone: floorPlan.seatZone({ x, y }) }))
   .filter(spot => spot.zone);
 
-function nearestSeatSpot(spots, point, radius) {
+function nearestSeatSpot(spots, point, radius, horizontalScale = 1) {
   let closest = null;
   let bestDistance = radius ** 2;
   for (const spot of spots) {
-    const distance = (spot.x - point.x) ** 2 + (spot.y - point.y) ** 2;
+    const distance = ((spot.x - point.x) * horizontalScale) ** 2 + (spot.y - point.y) ** 2;
     if (distance > bestDistance) continue;
     closest = spot;
     bestDistance = distance;
