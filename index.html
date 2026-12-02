@@ -82,9 +82,10 @@
       <section class="panel map-panel" id="map-panel" aria-label="4층 좌석 지도" hidden>
         <div class="map-header" id="map-header" hidden>
           <h2>4층 도면</h2>
-          <div class="segmented" role="group" aria-label="지도 보기 방식">
-            <button type="button" data-layer="plan" aria-pressed="false">도면</button>
-            <button type="button" data-layer="photo" aria-pressed="true">사진</button>
+          <button type="button" class="button button-outline map-action" id="start-spot">좌석 점 추가</button>
+          <div class="map-spot-actions" id="spot-actions" role="group" aria-label="누락 좌석 추가" hidden>
+            <button type="button" class="button button-primary map-action" id="save-spot" disabled>이 위치에 추가</button>
+            <button type="button" class="button button-outline map-action" id="cancel-spot">취소</button>
           </div>
         </div>
         <div class="map-stage" id="map-stage">
@@ -94,7 +95,7 @@
           </div>
           <div class="marker-layer" id="marker-layer" aria-label="등록 좌석 위치"></div>
           <div class="map-crosshair" aria-hidden="true"></div>
-          <div class="photo-message" id="photo-message" role="status" hidden></div>
+          <div class="map-message" id="spot-message" role="status" hidden></div>
           <div class="map-tools" role="group" aria-label="지도 조작">
             <button type="button" class="icon-button" id="zoom-in" aria-label="확대" title="확대"><span class="icon icon-plus" aria-hidden="true"></span></button>
             <button type="button" class="icon-button" id="zoom-out" aria-label="축소" title="축소"><span class="icon icon-minus" aria-hidden="true"></span></button>
@@ -108,7 +109,7 @@
             <li id="landmark-legend" hidden><span class="legend-landmark" aria-hidden="true"></span>안내 구역</li>
           </ul>
           <p id="map-help" class="map-help">드래그로 이동 <span aria-hidden="true">·</span> 스크롤로 확대</p>
-          <p id="map-keyboard" class="sr-only">방향키로 이동하고 +와 - 키로 확대하거나 축소합니다. 등록 화면에서는 Enter 키로 중앙의 좌석 점을 선택합니다.</p>
+          <p id="map-keyboard" class="sr-only">방향키로 이동하고 +와 - 키로 확대하거나 축소합니다. Enter 키로 중앙의 좌석 점을 선택하거나 추가할 위치를 미리 볼 수 있습니다.</p>
         </div>
       </section>
     </div>

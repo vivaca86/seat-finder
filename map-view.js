@@ -1,20 +1,15 @@
 class MapView {
-  constructor(stage, markerLayer, { pick, photoStatus, zoomChange }) {
+  constructor(stage, markerLayer, { pick, zoomChange }) {
     this.canvas = stage.querySelector("canvas");
     this.ctx = this.canvas.getContext("2d");
     this.areaLabel = stage.querySelector(".map-area-label");
     this.markerLayer = markerLayer;
     this.markers = new Map();
+    this.seatPoints = [];
     this.seatTargets = [];
     this.pick = pick;
-    this.photoStatus = photoStatus;
     this.zoomChange = zoomChange;
     this.pointers = new Map();
-    this.layer = "plan";
-    this.photo = new Image();
-    this.photoState = "idle";
-    this.photo.onload = () => this.setPhotoState("ready");
-    this.photo.onerror = () => this.setPhotoState("error");
     this.minZoom = 1;
     this.maxZoom = 12;
     this.fit();
@@ -38,13 +33,13 @@ class MapView {
   get seatTargetRadius() { return Math.max(3.2, Math.min(8, this.scale * 13)); }
 
   seatTargetAt(point) {
-    if (this.layer === "photo" && this.photoState === "loading") return null;
     return nearestSeatSpot(this.seatTargets, point, (this.seatTargetRadius + 1) / this.scale);
   }
 
-  setSeatTargets(spots) {
-    this.seatTargets = spots;
-    if (!spots.length) this.canvas.classList.remove("is-spot-hovered");
+  setSeatLayout(points, targets) {
+    this.seatPoints = points;
+    this.seatTargets = targets;
+    if (!targets.length) this.canvas.classList.remove("is-spot-hovered");
     this.requestDraw();
   }
 
@@ -178,25 +173,9 @@ class MapView {
     });
   }
 
-  setPhotoState(state) {
-    this.photoState = state;
-    this.photoStatus(this.layer === "photo" ? state : "idle");
-    this.requestDraw();
-  }
-
-  setLayer(layer) {
-    this.layer = layer;
-    if (layer === "photo" && ["idle", "error"].includes(this.photoState)) {
-      this.setPhotoState("loading");
-      this.photo.src = "assets/floor-4-clean.png";
-    } else {
-      this.setPhotoState(this.photoState);
-    }
-  }
-
   setMarkers(seats, activeId, draft, select) {
     const points = seats.filter(seat => seat.id !== draft?.id).map(seat => ({ ...seat, active: seat.id === activeId }));
-    if (draft) points.push({ ...draft, id: "draft", draft: true, code: `${draft.zone} 위치 선택` });
+    if (draft) points.push({ ...draft, id: "draft", draft: true, code: draft.label ?? `${draft.zone} 위치 선택` });
     const remaining = new Set(this.markers.keys());
 
     for (const point of points) {
@@ -235,15 +214,8 @@ class MapView {
     this.requestDraw();
   }
 
-  drawPhoto() {
-    const { x, y, width, height } = floorPlan.frame;
-    const sx = this.photo.naturalWidth / floorPlan.photoSize.width;
-    const sy = this.photo.naturalHeight / floorPlan.photoSize.height;
-    this.ctx.drawImage(this.photo, x * sx, y * sy, width * sx, height * sy, x, y, width, height);
-  }
-
   drawSeatTargets() {
-    if (!this.seatTargets.length || (this.layer === "photo" && this.photoState === "loading")) return;
+    if (!this.seatTargets.length) return;
     const { ctx, scale } = this;
     const radius = this.seatTargetRadius / scale;
     ctx.save();
@@ -286,14 +258,12 @@ class MapView {
     if (this.canvas.width !== pixelWidth) this.canvas.width = pixelWidth;
     if (this.canvas.height !== pixelHeight) this.canvas.height = pixelHeight;
     const { ctx, scale } = this;
-    const showingPhoto = this.layer === "photo" && this.photoState === "ready";
     ctx.resetTransform();
     ctx.clearRect(0, 0, pixelWidth, pixelHeight);
     ctx.save();
     ctx.setTransform(scale * ratio, 0, 0, scale * ratio,
       (width / 2 - this.center.x * scale) * ratio, (height / 2 - this.center.y * scale) * ratio);
-    if (showingPhoto) this.drawPhoto();
-    else if (this.photoState !== "loading" || this.layer === "plan") floorPlan.draw(ctx, seatSpots);
+    floorPlan.draw(ctx, this.seatPoints);
     if (this.landmarkArea) floorPlan.drawLandmarkArea(ctx, this.landmarkArea);
     this.drawSeatTargets();
     ctx.restore();

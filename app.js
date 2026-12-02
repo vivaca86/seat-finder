@@ -1,4 +1,5 @@
 const storageKey = "seat-finder.floor-4.v1";
+const spotStorageKey = "seat-finder.floor-4.custom-spots.v1";
 const codeOrder = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
 const legacyAreas = new Map(floorPlan.landmarkAreas.map(area => [area.id, area]));
 const byId = id => document.getElementById(id);
@@ -17,27 +18,22 @@ const ui = {
   cancelDelete: byId("cancel-delete"), deleteSeat: byId("delete-seat"),
   registeredPanel: byId("registered-panel"), count: byId("registered-count"), registeredList: byId("registered-list"),
   mapPanel: byId("map-panel"), mapHeader: byId("map-header"), mapFooter: byId("map-footer"),
-  stage: byId("map-stage"), canvas: byId("floor-map"), photoMessage: byId("photo-message"),
-  layerButtons: Array.from(document.querySelectorAll("[data-layer]")),
+  stage: byId("map-stage"), canvas: byId("floor-map"), spotMessage: byId("spot-message"),
+  startSpot: byId("start-spot"), spotActions: byId("spot-actions"),
+  saveSpot: byId("save-spot"), cancelSpot: byId("cancel-spot"),
   zoomIn: byId("zoom-in"), zoomOut: byId("zoom-out"), reset: byId("map-reset"),
   storageMessage: byId("storage-message"), landmarkLegend: byId("landmark-legend")
 };
 
 const state = {
-  mode: "find", seats: [], selectedId: null, query: "", draft: null,
-  confirming: false, busy: false
+  mode: "find", seats: [], customSpots: [], selectedId: null, query: "", draft: null,
+  placement: null, confirming: false, busy: false
 };
 const smallScreen = window.matchMedia("(max-width: 760px)");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const mapView = new MapView(ui.stage, byId("marker-layer"), {
   pick: pickSeatLocation,
-  photoStatus(status) {
-    showMessage(ui.photoMessage, {
-      loading: "지도 사진을 불러오는 중입니다.",
-      error: "지도 사진을 불러오지 못했습니다."
-    }[status] ?? "");
-  },
   zoomChange(zoom, min, max) {
     ui.zoomIn.disabled = zoom >= max;
     ui.zoomOut.disabled = zoom <= min;
@@ -74,10 +70,14 @@ function validSeat(seat) {
   return Number.isFinite(seat.x) && Number.isFinite(seat.y);
 }
 
-function claimedSpotId(seat) {
+function allSeatSpots(customSpots = state.customSpots) {
+  return [...seatSpots, ...customSpots];
+}
+
+function claimedSpotId(seat, points) {
   if (seat.areaId) return null;
   // Older registrations stored the actual click without an identifier for the chair.
-  return seat.spotId ?? nearestSeatSpot(seatSpots, seat, 21)?.id;
+  return seat.spotId ?? nearestSeatSpot(points, seat, 21)?.id;
 }
 
 function readSeats() {
@@ -90,23 +90,38 @@ function readSeats() {
   return seats.sort((a, b) => codeOrder.compare(a.code, b.code));
 }
 
-function refreshSeats() {
+function readCustomSpots() {
+  const raw = localStorage.getItem(spotStorageKey);
+  if (raw === null) return [];
+  const spots = JSON.parse(raw);
+  if (!Array.isArray(spots) || spots.some(spot => !spot || typeof spot.id !== "string" ||
+      !Number.isFinite(spot.x) || !Number.isFinite(spot.y) ||
+      !["4N", "4S"].includes(spot.zone) || floorPlan.floorZone(spot) !== spot.zone)) {
+    throw new Error("Invalid saved seat locations");
+  }
+  return spots;
+}
+
+function refreshSeatData() {
   try {
     state.seats = readSeats();
+    state.customSpots = readCustomSpots();
     showMessage(ui.storageMessage, "");
   } catch {
     showMessage(ui.storageMessage, "좌석 정보를 읽을 수 없습니다. 브라우저의 저장 공간을 확인하세요.");
   }
 }
 
-function updateSeats(update) {
+function updateSeatData(key, update) {
   const commit = () => {
-    const result = update(readSeats());
+    const seats = readSeats();
+    const customSpots = readCustomSpots();
+    const result = update(seats, customSpots);
     if (result.error) return result;
-    const { seats } = result;
-    seats.sort((a, b) => codeOrder.compare(a.code, b.code));
-    localStorage.setItem(storageKey, JSON.stringify(seats));
-    state.seats = seats;
+    const records = key === storageKey ? result.seats.sort((a, b) => codeOrder.compare(a.code, b.code)) : result.customSpots;
+    localStorage.setItem(key, JSON.stringify(records));
+    state.seats = key === storageKey ? records : seats;
+    state.customSpots = key === spotStorageKey ? records : customSpots;
     showMessage(ui.storageMessage, "");
     return result;
   };
@@ -183,12 +198,20 @@ function renderFind() {
 }
 
 function renderRegister() {
-  const { draft, confirming } = state;
+  const { draft, placement, confirming } = state;
   const awaitingSpot = Boolean(draft?.areaId);
   document.body.classList.toggle("is-point-entry", state.mode === "register" && !confirming);
-  ui.registerTitle.textContent = draft ? (draft.id ? "좌석 수정" : "번호 입력") : "좌석 선택";
+  document.body.classList.toggle("is-placing-spot", Boolean(placement));
+  ui.registerTitle.textContent = placement ? "좌석 점 추가" : draft ? (draft.id ? "좌석 수정" : "번호 입력") : "좌석 선택";
+  ui.startSpot.hidden = Boolean(placement || draft);
+  ui.spotActions.hidden = !placement;
+  ui.saveSpot.disabled = state.busy || !placement?.point;
   ui.pickHint.hidden = confirming || (Boolean(draft) && !awaitingSpot);
-  ui.pickHintText.textContent = awaitingSpot ? "이 번호를 지정할 좌석 점을 선택하세요." : "지도에 표시된 좌석 점을 선택하세요.";
+  if (placement) {
+    ui.pickHintText.textContent = placement.point ? "선택한 위치를 확인한 뒤 추가하세요." : "도면에서 실제 좌석이 있는 위치를 선택하세요.";
+  } else {
+    ui.pickHintText.textContent = awaitingSpot ? "이 번호를 지정할 좌석 점을 선택하세요." : "도면에 표시된 좌석 점을 선택하세요.";
+  }
   ui.registerForm.hidden = !draft || confirming;
   ui.confirm.hidden = !confirming;
   if (!draft) return;
@@ -200,7 +223,8 @@ function renderRegister() {
   ui.draftLocation.textContent = draft.zone === "4N" ? "북쪽 좌석" : "남쪽 좌석";
   ui.save.textContent = draft.id ? "저장하기" : "등록하기";
   ui.save.disabled = state.busy || awaitingSpot;
-  ui.showDelete.hidden = !draft.id;
+  ui.showDelete.hidden = !draft.id && !removableSpot(draft);
+  ui.showDelete.textContent = draft.id ? "등록 번호 삭제" : "추가한 좌석 점 삭제";
 }
 
 function renderRegistered() {
@@ -210,6 +234,7 @@ function renderRegistered() {
 }
 
 function renderPins() {
+  const points = allSeatSpots();
   const selected = state.seats.find(seat => seat.id === state.selectedId);
   const searching = state.mode === "find";
   const area = legacyAreas.get(searching ? selected?.areaId : state.draft?.areaId);
@@ -218,13 +243,15 @@ function renderPins() {
   const visibleSeats = searching ? (selected ? [selected] : []) : state.seats;
   const pointSeats = visibleSeats.filter(seat => !seat.areaId);
   const pointDraft = state.draft?.areaId ? null : state.draft;
-  if (searching || state.confirming) {
-    mapView.setSeatTargets([]);
-  } else {
-    const occupied = new Set(pointSeats.filter(seat => seat.id !== pointDraft?.id).map(claimedSpotId));
-    mapView.setSeatTargets(seatSpots.filter(spot => !occupied.has(spot.id)));
+  let targets = [];
+  if (!searching && !state.confirming) {
+    const occupied = new Set(pointSeats.filter(seat => seat.id !== pointDraft?.id).map(seat => claimedSpotId(seat, points)));
+    targets = points.filter(spot => !occupied.has(spot.id));
   }
-  mapView.setMarkers(pointSeats, state.selectedId, pointDraft, id => {
+  mapView.setSeatLayout(points, targets);
+  const preview = state.placement?.point;
+  const markerDraft = preview ? { ...preview, label: `${preview.zone} 추가 위치` } : pointDraft;
+  mapView.setMarkers(pointSeats, state.selectedId, markerDraft, id => {
     const seat = state.seats.find(item => item.id === id);
     if (!seat) return;
     if (state.mode === "find") locateSeat(seat);
@@ -237,6 +264,7 @@ function changeMode(mode) {
   const registering = mode === "register";
   state.mode = mode;
   state.draft = null;
+  state.placement = null;
   state.confirming = false;
   state.selectedId = null;
   state.query = "";
@@ -256,21 +284,14 @@ function changeMode(mode) {
   ui.search.value = "";
   showMessage(ui.searchMessage, "");
   showMessage(ui.registerMessage, "");
+  showMessage(ui.spotMessage, "");
   ui.search.removeAttribute("aria-invalid");
   renderFind();
   renderRegister();
   renderRegistered();
   renderPins();
-  if (registering) {
-    setMapLayer("photo");
-    mapView.fit();
-  }
+  if (registering) mapView.fit();
   (registering ? ui.canvas : ui.search).focus({ preventScroll: true });
-}
-
-function setMapLayer(layer) {
-  for (const button of ui.layerButtons) button.setAttribute("aria-pressed", String(button.dataset.layer === layer));
-  mapView.setLayer(layer);
 }
 
 function focusArea(area) {
@@ -286,7 +307,6 @@ function locateSeat(seat, fillInput = true) {
   ui.search.removeAttribute("aria-invalid");
   renderFind();
   renderPins();
-  if (mapView.layer !== "photo") setMapLayer("photo");
   if (shouldFit) mapView.fit();
 }
 
@@ -307,6 +327,7 @@ function selectDraft(location, value, pointerType) {
   ui.register.value = value;
   ui.register.removeAttribute("aria-invalid");
   showMessage(ui.registerMessage, "");
+  showMessage(ui.spotMessage, "");
   renderRegister();
   renderRegistered();
   renderPins();
@@ -315,6 +336,10 @@ function selectDraft(location, value, pointerType) {
 
 function pickSeatLocation(point, pointerType) {
   if (state.mode !== "register" || state.busy || state.confirming) return;
+  if (state.placement) {
+    previewSpot(point, pointerType);
+    return;
+  }
   const spot = mapView.seatTargetAt(point);
   if (!spot) return;
   const previous = state.draft;
@@ -325,7 +350,7 @@ function pickSeatLocation(point, pointerType) {
 }
 
 function editSeat(seat) {
-  if (state.busy || state.confirming) return;
+  if (state.busy || state.confirming || state.placement) return;
   const area = legacyAreas.get(seat.areaId);
   if (area) focusArea(area);
   else mapView.focus(seat);
@@ -338,6 +363,7 @@ function closeDraft(message = "") {
   ui.register.value = "";
   ui.register.removeAttribute("aria-invalid");
   showMessage(ui.registerMessage, message, message ? "success" : "");
+  showMessage(ui.spotMessage, "");
   renderRegister();
   renderRegistered();
   renderPins();
@@ -350,7 +376,72 @@ function setBusy(value) {
   ui.deleteSeat.disabled = value;
   ui.cancelEdit.disabled = value;
   ui.cancelDelete.disabled = value;
+  ui.startSpot.disabled = value;
+  ui.saveSpot.disabled = value || !state.placement?.point;
+  ui.cancelSpot.disabled = value;
 }
+
+function removableSpot(draft) {
+  if (!draft || draft.id) return null;
+  return state.customSpots.find(spot => spot.id === draft.spotId);
+}
+
+function spotAlreadyMarked(point, seats, points) {
+  const radius = 14;
+  return Boolean(nearestSeatSpot(points, point, radius)) ||
+    seats.some(seat => !seat.areaId && Math.hypot(seat.x - point.x, seat.y - point.y) <= radius);
+}
+
+function previewSpot(point, pointerType) {
+  const position = { x: Math.round(point.x), y: Math.round(point.y) };
+  const zone = floorPlan.floorZone(position);
+  let message = "";
+  if (!zone) message = "도면 안에서 좌석 위치를 선택하세요.";
+  else if (spotAlreadyMarked(position, state.seats, allSeatSpots())) message = "이미 좌석 점이 표시된 위치입니다.";
+
+  state.placement.point = message ? null : { ...position, zone };
+  showMessage(ui.spotMessage, message, message ? "error" : "");
+  renderRegister();
+  renderPins();
+  if (!message && pointerType === "keyboard") ui.saveSpot.focus({ preventScroll: true });
+}
+
+function finishPlacement(message = "") {
+  state.placement = null;
+  showMessage(ui.spotMessage, message);
+  renderRegister();
+  renderRegistered();
+  renderPins();
+  if (!state.busy) ui.startSpot.focus({ preventScroll: true });
+}
+
+ui.startSpot.addEventListener("click", () => {
+  if (state.mode !== "register" || state.draft || state.busy) return;
+  state.placement = { point: null };
+  showMessage(ui.registerMessage, "");
+  showMessage(ui.spotMessage, "");
+  renderRegister();
+  ui.canvas.focus({ preventScroll: true });
+});
+ui.cancelSpot.addEventListener("click", () => finishPlacement());
+ui.saveSpot.addEventListener("click", async () => {
+  const point = state.placement?.point;
+  if (!point || state.busy) return;
+  setBusy(true);
+  try {
+    const { error } = await updateSeatData(spotStorageKey, (seats, customSpots) => {
+      if (spotAlreadyMarked(point, seats, allSeatSpots(customSpots))) return { error: "이미 좌석 점이 표시된 위치입니다." };
+      return { customSpots: [...customSpots, { id: `manual-${crypto.randomUUID()}`, ...point }] };
+    });
+    if (error) showMessage(ui.spotMessage, error, "error");
+    else finishPlacement("좌석 점을 추가했습니다. 점을 눌러 번호를 등록할 수 있습니다.");
+  } catch {
+    showMessage(ui.spotMessage, "좌석 점을 저장할 수 없습니다. 브라우저의 저장 공간을 확인하세요.", "error");
+  } finally {
+    setBusy(false);
+    if (!state.placement) ui.startSpot.focus({ preventScroll: true });
+  }
+});
 
 ui.mode.addEventListener("click", () => changeMode(state.mode === "find" ? "register" : "find"));
 ui.search.addEventListener("input", event => {
@@ -420,14 +511,18 @@ ui.registerForm.addEventListener("submit", async event => {
   setBusy(true);
   try {
     const key = codeKey(code);
-    const { error: writeError } = await updateSeats(seats => {
+    const { error: writeError } = await updateSeatData(storageKey, (seats, customSpots) => {
       const index = seats.findIndex(seat => seat.id === draft.id);
       if (draft.id && index === -1) return { error: "이미 삭제된 좌석입니다. 새 위치를 선택해 등록하세요." };
       if (seats.some(seat => seat.id !== draft.id && codeKey(seat.code) === key)) {
         return { error: "이미 등록된 좌석 번호입니다." };
       }
       const { x, y, zone, spotId } = draft;
-      if (spotId && seats.some(seat => seat.id !== draft.id && claimedSpotId(seat) === spotId)) {
+      const points = allSeatSpots(customSpots);
+      if (spotId && !points.some(spot => spot.id === spotId)) {
+        return { error: "이 좌석 점이 삭제되었습니다. 다른 좌석 점을 선택하세요." };
+      }
+      if (spotId && seats.some(seat => seat.id !== draft.id && claimedSpotId(seat, points) === spotId)) {
         return { error: "이 좌석 점은 이미 등록되어 있습니다. 다른 좌석 점을 선택하세요." };
       }
       const seat = { id: draft.id ?? crypto.randomUUID(), code, zone, x, y, spotId };
@@ -451,9 +546,9 @@ ui.registerForm.addEventListener("submit", async event => {
 
 ui.showDelete.addEventListener("click", () => {
   const seat = state.seats.find(item => item.id === state.draft?.id);
-  if (!seat) return;
+  if (state.busy || (!seat && !removableSpot(state.draft))) return;
   state.confirming = true;
-  ui.deleteQuestion.textContent = `${seat.code} 좌석을 삭제할까요?`;
+  ui.deleteQuestion.textContent = seat ? `${seat.code} 등록 번호를 삭제할까요?` : "추가한 좌석 점을 삭제할까요?";
   showMessage(ui.registerMessage, "");
   renderRegister();
   renderPins();
@@ -467,21 +562,27 @@ ui.cancelDelete.addEventListener("click", () => {
 });
 ui.deleteSeat.addEventListener("click", async () => {
   const id = state.draft?.id;
-  if (!id || state.busy) return;
+  const spot = removableSpot(state.draft);
+  if ((!id && !spot) || state.busy || !state.confirming) return;
   setBusy(true);
   try {
-    await updateSeats(seats => ({ seats: seats.filter(seat => seat.id !== id) }));
-    closeDraft("좌석을 삭제했습니다.");
+    const result = id ? await updateSeatData(storageKey, seats => ({ seats: seats.filter(seat => seat.id !== id) })) :
+      await updateSeatData(spotStorageKey, (seats, customSpots) => {
+        const points = allSeatSpots(customSpots);
+        if (seats.some(seat => claimedSpotId(seat, points) === spot.id)) {
+          return { error: "이 점에 등록된 좌석 번호가 있습니다. 등록 번호를 먼저 삭제하세요." };
+        }
+        return { customSpots: customSpots.filter(point => point.id !== spot.id) };
+      });
+    if (result.error) showMessage(ui.registerMessage, result.error, "error");
+    else closeDraft(id ? "등록 번호를 삭제했습니다." : "추가한 좌석 점을 삭제했습니다.");
   } catch {
-    showMessage(ui.registerMessage, "좌석을 삭제할 수 없습니다. 브라우저의 저장 공간을 확인하세요.", "error");
+    showMessage(ui.registerMessage, "삭제할 수 없습니다. 브라우저의 저장 공간을 확인하세요.", "error");
   } finally {
     setBusy(false);
   }
 });
 
-for (const button of ui.layerButtons) {
-  button.addEventListener("click", () => setMapLayer(button.dataset.layer));
-}
 ui.zoomIn.addEventListener("click", () => mapView.zoomAt(1.4));
 ui.zoomOut.addEventListener("click", () => mapView.zoomAt(1 / 1.4));
 ui.reset.addEventListener("click", () => mapView.fit());
@@ -491,14 +592,14 @@ if (window.matchMedia("(pointer: coarse)").matches) {
 }
 
 window.addEventListener("storage", event => {
-  if (event.key !== storageKey && event.key !== null) return;
-  refreshSeats();
+  if (event.key !== storageKey && event.key !== spotStorageKey && event.key !== null) return;
+  refreshSeatData();
   renderFind();
   renderRegistered();
   renderPins();
 });
 
-refreshSeats();
+refreshSeatData();
 renderFind();
 renderRegistered();
 renderPins();

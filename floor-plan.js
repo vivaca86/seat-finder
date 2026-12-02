@@ -1,6 +1,5 @@
 const floorPlan = (() => {
   // Coordinates use the same reference for the photo, the drawing, and saved seats.
-  const photoSize = { width: 3669, height: 2752 };
   const frame = { x: 182, y: 158, width: 3060, height: 2498 };
   const divider = [
     [182, 1478], [230, 1471], [300, 1467], [1300, 1467], [1400, 1462],
@@ -111,9 +110,17 @@ const floorPlan = (() => {
     return divider.at(-1)[1];
   }
 
+  function sideAt(point) {
+    return point.y < dividerAt(point.x) ? "4N" : "4S";
+  }
+
   function seatZone(point) {
-    const zone = point.y < dividerAt(point.x) ? "4N" : "4S";
+    const zone = sideAt(point);
     return seatingAreas.some(area => area.zone === zone && contains(area.points, point)) ? zone : null;
+  }
+
+  function floorZone(point) {
+    return contains(outline, point) ? sideAt(point) : null;
   }
 
   const colors = {
@@ -442,5 +449,5 @@ const floorPlan = (() => {
     ctx.restore();
   }
 
-  return { photoSize, frame, draw, seatZone, landmarkAreas, drawLandmarkArea };
+  return { frame, draw, seatZone, floorZone, landmarkAreas, drawLandmarkArea };
 })();

@@ -157,10 +157,9 @@ input[aria-invalid="true"] { border-color: #ad5146; }
 .app-notice { margin-top: 14px; color: #9d3f35; font-size: .875rem; }
 
 .map-header { min-height: 54px; padding: 8px 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.segmented { display: flex; gap: 2px; padding: 3px; border-radius: 9px; border: 1px solid #e3ece9; background: #f1f6f4; }
-.segmented button { min-height: 31px; min-width: 54px; padding-inline: 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #4d655f; font-size: .875rem; font-weight: 700; }
-.segmented button:hover { color: var(--accent-hover); }
-.segmented button[aria-pressed="true"] { background: #fff; border-color: #dde9e5; color: #174b42; box-shadow: 0 1px 2px #255f4510; }
+.map-action { min-height: 35px; padding-inline: 10px; font-size: .875rem; }
+.map-action:disabled { border-color: var(--border); background: #f1f3f2; color: #61706c; }
+.map-spot-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .map-stage {
   position: relative;
   isolation: isolate;
@@ -169,10 +168,11 @@ input[aria-invalid="true"] { border-color: #ad5146; }
   border-block: 1px solid #e5e7e7;
   background: #f3f5f4;
 }
-body[data-mode="find"] .map-stage { height: clamp(340px, calc(100svh - 124px), 750px); border: 0; background: #edeeee; }
+body[data-mode="find"] .map-stage { height: clamp(340px, calc(100svh - 124px), 750px); border: 0; }
 .map-stage canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .map-stage canvas.is-spot-hovered { cursor: pointer; }
-.map-stage canvas.is-panning { cursor: grabbing; }
+body.is-placing-spot .map-stage canvas { cursor: crosshair; }
+.map-stage canvas.is-panning, body.is-placing-spot .map-stage canvas.is-panning { cursor: grabbing; }
 .map-stage canvas:focus-visible { outline-offset: -3px; }
 .map-label-layer, .marker-layer { position: absolute; inset: 0; pointer-events: none; }
 .map-area-label { position: absolute; z-index: 1; transform: translate(-50%, -50%); padding: 5px 9px; border: 1px solid #fff; border-radius: 7px; background: var(--accent); color: #fff; font-size: .875rem; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 6px #17483e2e; }
@@ -187,7 +187,8 @@ body[data-mode="find"] .map-stage { height: clamp(340px, calc(100svh - 124px), 7
 .map-crosshair::before { width: 12px; height: 1.5px; }
 .map-crosshair::after { width: 1.5px; height: 12px; }
 body.is-point-entry #floor-map:focus-visible ~ .map-crosshair { display: block; }
-.photo-message { position: absolute; top: 12px; left: 12px; max-width: calc(100% - 24px); padding: 7px 11px; border-radius: 8px; background: #fff; color: #3d5b54; font-size: .875rem; }
+.map-message { position: absolute; top: 12px; left: 12px; max-width: calc(100% - 24px); padding: 7px 11px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: #38544d; font-size: .875rem; pointer-events: none; }
+.map-message[data-kind="error"] { color: #a13930; }
 .map-footer { min-height: 53px; display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 11px 17px; }
 .map-legend { display: flex; flex-wrap: wrap; gap: 8px 15px; list-style: none; padding: 0; }
 .map-legend li { display: flex; align-items: center; gap: 6px; font-size: .8125rem; font-weight: 700; color: #3e5a54; white-space: nowrap; }
@@ -203,6 +204,7 @@ body.is-point-entry .map-marker:not(.is-draft) { width: 14px; height: 14px; }
 .map-marker.is-active, .map-marker.is-draft { z-index: 1; width: 26px; height: 26px; background: #cee8ddbb; border: 1px solid #1a6e61; }
 .map-marker.is-active::before { width: 15px; height: 15px; }
 .map-marker.is-draft { pointer-events: none; background: #fff1d9c9; border-color: #9e661f; }
+body.is-placing-spot .map-marker { pointer-events: none; }
 .map-marker.is-draft::before { width: 12px; height: 12px; background: #a5651c; }
 .marker-label { position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(60vw, 270px); background: #104e44; border: 1px solid #fff; border-radius: 7px; padding: 5px 8px; color: #fff; font: 750 .875rem/1.2 "Segoe UI", sans-serif; overflow-wrap: anywhere; text-align: center; box-shadow: 0 3px 8px #0928213b; pointer-events: none; }
 .marker-label::after { content: ""; position: absolute; top: 100%; left: calc(50% - 4px); border: 4px solid transparent; border-top-color: #104e44; }
