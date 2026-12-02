@@ -1,5 +1,6 @@
 const floors = new Map([
-  ["4", { plan: floorPlan, spots: seatSpots, zones: ["4N", "4S"] }]
+  ["4", { plan: floorPlan, spots: seatSpots, zones: ["4N", "4S"], fixedZones: true }],
+  ...Object.entries(floorDrawings).map(([number, drawing]) => tracedFloorEntry(number, drawing))
 ]);
 const initialFloor = floors.keys().next().value;
 const seatPrefix = /^([1-9]\d*)[ -]*([NS])/;
@@ -19,6 +20,7 @@ const ui = {
   registeredPanel: byId("registered-panel"), count: byId("registered-count"), registeredList: byId("registered-list"),
   mapPanel: byId("map-panel"), mapTitle: byId("map-title"), mapSeatCode: byId("map-seat-code"), mapFooter: byId("map-footer"),
   floorPicker: byId("floor-picker"), floorToggle: byId("floor-toggle"), floorList: byId("floor-list"),
+  mapCoverage: byId("map-coverage"),
   stage: byId("map-stage"), canvas: byId("floor-map"), spotMessage: byId("spot-message"),
   spotTools: byId("spot-tools"), startSpot: byId("start-spot"), startSpotRemoval: byId("start-spot-removal"),
   spotActions: byId("spot-actions"), saveSpot: byId("save-spot"), cancelSpot: byId("cancel-spot"), spotReview: byId("spot-review"),
@@ -57,13 +59,16 @@ function withoutZone(value) {
 function checkedCode(input, zone) {
   const value = codeText(input);
   const prefix = seatPrefix.exec(value);
-  if (prefix && `${prefix[1]}${prefix[2]}` !== zone) {
+  const codeZone = prefix ? prefix[1] + prefix[2] : zone;
+  const floor = floors.get(state.floor);
+  if (floor.fixedZones && codeZone !== zone) {
     return { error: `선택한 위치의 번호는 ${zone}으로 시작해야 합니다.` };
   }
+  if (!floor.zones.includes(codeZone)) return { error: `${state.floor}층 좌석 번호를 입력하세요.` };
   const suffix = prefix ? value.slice(prefix[0].length) : value;
-  if (!codeKey(suffix)) return { error: `${zone} 뒤의 좌석 번호를 입력하세요.` };
-  const code = zone + suffix;
-  return code.length > ui.register.maxLength ? { error: "좌석 번호를 48자 이내로 입력하세요." } : { code };
+  if (!codeKey(suffix)) return { error: `${codeZone} 뒤의 좌석 번호를 입력하세요.` };
+  const code = codeZone + suffix;
+  return code.length > ui.register.maxLength ? { error: "좌석 번호를 48자 이내로 입력하세요." } : { code, zone: codeZone };
 }
 
 function legacyArea(id, floor = state.floor) {
@@ -188,7 +193,10 @@ function setFloorMenu(open) {
 
 function renderFloorPicker() {
   const label = `${state.floor}층`;
+  const coverage = floors.get(state.floor).plan.coverageNote;
   ui.floorToggle.textContent = `${label} 도면`;
+  ui.mapCoverage.textContent = coverage ?? "";
+  ui.mapCoverage.hidden = !coverage;
   ui.floorPicker.hidden = Boolean(state.spotEdit);
   ui.floorToggle.disabled = state.busy || Boolean(state.draft);
   if (ui.floorPicker.hidden || ui.floorToggle.disabled) setFloorMenu(false);
@@ -704,7 +712,7 @@ ui.registerForm.addEventListener("submit", async event => {
   event.preventDefault();
   const draft = state.draft;
   if (!draft || draft.areaId || state.busy || state.confirming) return;
-  const { code, error } = checkedCode(ui.register.value, draft.zone);
+  const { code, zone, error } = checkedCode(ui.register.value, draft.zone);
   if (error) {
     ui.register.setAttribute("aria-invalid", "true");
     showMessage(ui.registerMessage, error, "error");
@@ -721,7 +729,7 @@ ui.registerForm.addEventListener("submit", async event => {
       if (seats.some(seat => seat.id !== draft.id && codeKey(seat.code) === key)) {
         return { error: "이미 등록된 좌석 번호입니다." };
       }
-      const { x, y, zone, spotId } = draft;
+      const { x, y, spotId } = draft;
       const points = allSeatSpots(layout);
       if (spotId && !points.some(spot => spot.id === spotId)) {
         return { error: "이 좌석 점이 삭제되었습니다. 다른 좌석 점을 선택하세요." };

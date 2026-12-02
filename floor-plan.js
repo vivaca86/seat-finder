@@ -1,3 +1,16 @@
+function pointInPolygon(points, { x, y }) {
+  let inside = false;
+  for (let index = 0; index < points.length; index += 1) {
+    const [ax, ay] = points[index];
+    const [bx, by] = points[(index + 1) % points.length];
+    const cross = (x - ax) * (by - ay) - (y - ay) * (bx - ax);
+    if (Math.abs(cross) < 0.0001 && x >= Math.min(ax, bx) && x <= Math.max(ax, bx) &&
+        y >= Math.min(ay, by) && y <= Math.max(ay, by)) return true;
+    if ((ay > y) !== (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay)) inside = !inside;
+  }
+  return inside;
+}
+
 const floorPlan = (() => {
   // Coordinates use the same reference for the photo, the drawing, and saved seats.
   const frame = { x: 182, y: 158, width: 3060, height: 2498 };
@@ -89,19 +102,6 @@ const floorPlan = (() => {
     }
   ];
 
-  function contains(points, { x, y }) {
-    let inside = false;
-    for (let index = 0; index < points.length; index += 1) {
-      const [ax, ay] = points[index];
-      const [bx, by] = points[(index + 1) % points.length];
-      const cross = (x - ax) * (by - ay) - (y - ay) * (bx - ax);
-      if (Math.abs(cross) < 0.0001 && x >= Math.min(ax, bx) && x <= Math.max(ax, bx) &&
-          y >= Math.min(ay, by) && y <= Math.max(ay, by)) return true;
-      if ((ay > y) !== (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay)) inside = !inside;
-    }
-    return inside;
-  }
-
   function dividerAt(x) {
     for (let index = 1; index < divider.length; index += 1) {
       const [rightX, rightY] = divider[index];
@@ -119,11 +119,11 @@ const floorPlan = (() => {
 
   function seatZone(point) {
     const zone = sideAt(point);
-    return seatingAreas.some(area => area.zone === zone && contains(area.points, point)) ? zone : null;
+    return seatingAreas.some(area => area.zone === zone && pointInPolygon(area.points, point)) ? zone : null;
   }
 
   function floorZone(point) {
-    return contains(outline, point) ? sideAt(point) : null;
+    return pointInPolygon(outline, point) ? sideAt(point) : null;
   }
 
   const colors = {

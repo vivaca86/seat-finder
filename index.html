@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="floor-plan.js"></script>
   <script defer src="seat-spots.js"></script>
+  <script defer src="assets/floor-drawings.js"></script>
+  <script defer src="traced-floor-plan.js"></script>
   <script defer src="map-view.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -78,6 +80,7 @@
             </div>
             <h2 id="map-title" hidden>4층 도면</h2>
             <strong class="map-seat-code" id="map-seat-code" aria-live="polite" hidden></strong>
+            <span class="map-coverage" id="map-coverage" hidden></span>
           </div>
           <div class="map-spot-actions" id="spot-tools" role="group" aria-label="좌석 점 관리" hidden>
             <button type="button" class="button button-outline map-action" id="start-spot">좌석 점 추가</button>
