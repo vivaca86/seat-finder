@@ -38,6 +38,7 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const mapView = new MapView(ui.stage, byId("marker-layer"), {
   plan: floors.get(initialFloor).plan,
   pick: pickSeatLocation,
+  selectRegion: pickLayoutArea,
   zoomChange(zoom, min, max) {
     ui.zoomIn.disabled = zoom >= max;
     ui.zoomOut.disabled = zoom <= min;
@@ -841,7 +842,14 @@ window.addEventListener("storage", event => {
   if (event.key !== null && !Object.values(storageKeys()).includes(event.key)) return;
   refreshSeatData();
   if (state.spotEdit?.mode === "remove" && !resolveSpotRemoval(state.spotEdit.point)) state.spotEdit.point = null;
-  if (state.layoutEdit?.selected && !layoutSelection()) resetLayoutEditor();
+  const edit = state.layoutEdit;
+  if (edit?.selected.length) {
+    const selected = selectedLayoutItems().map(item => item.ref);
+    if (selected.length !== edit.selected.length) {
+      Object.assign(edit, { selected, action: null, point: null, properties: false });
+      showMessage(layoutUI.message, "");
+    }
+  }
   renderFind();
   renderRegister();
   renderRegistered();

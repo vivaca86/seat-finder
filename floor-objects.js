@@ -271,7 +271,7 @@ function objectFloor({ frame, horizontalScale = 1, objects, suggestZone, coverag
     return floorPart("seat", x, y, ...floorKinds.seat.size);
   }
 
-  function draw(ctx, seatPoints, parts = objects, selection, preview) {
+  function draw(ctx, seatPoints, parts = objects, selection = [], preview = []) {
     ctx.save();
     ctx.translate(frame.x, frame.y);
     ctx.scale(unitX, unitY);
@@ -286,13 +286,13 @@ function objectFloor({ frame, horizontalScale = 1, objects, suggestZone, coverag
     const ordered = [...parts].sort((a, b) => floorKinds[a.kind].layer - floorKinds[b.kind].layer);
     for (const object of ordered) paintFloorPart(ctx, object);
     for (const spot of seatPoints) paintFloorPart(ctx, seatPart(spot));
-    if (selection) outlinePart(ctx, selection, false);
-    if (preview) {
+    for (const object of selection) outlinePart(ctx, object, false);
+    if (preview.length) {
       ctx.save();
       ctx.globalAlpha = .76;
-      paintFloorPart(ctx, preview);
+      for (const object of preview) paintFloorPart(ctx, object);
       ctx.restore();
-      outlinePart(ctx, preview, true);
+      for (const object of preview) outlinePart(ctx, object, true);
     }
     ctx.restore();
   }

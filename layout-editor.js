@@ -1,5 +1,5 @@
 const layoutUI = Object.fromEntries([
-  "toggle", "toolbar", "add-tools", "kind", "add", "selection", "selection-label", "move",
+  "toggle", "toolbar", "add-tools", "kind", "add", "region", "selection", "selection-label", "move", "clear",
   "edit-size", "remove", "step", "step-label", "apply", "cancel", "properties", "width", "height",
   "angle", "shape", "shape-field", "label", "label-field", "save-size", "cancel-size", "message"
 ].map(key => [key, document.getElementById(`layout-${key}`)]));
@@ -9,43 +9,79 @@ function activeFloorParts(layout = state) {
 }
 
 function resetLayoutEditor() {
-  state.layoutEdit = { selected: null, action: null, point: null, properties: false };
+  state.layoutEdit = { selected: [], region: false, action: null, point: null, properties: false };
   showMessage(layoutUI.message, "");
 }
 
-function layoutSelection(ref = state.layoutEdit?.selected, layout = state) {
-  if (!ref) return null;
-  if (ref.kind !== "seat") {
-    const object = activeFloorParts(layout).find(part => part.id === ref.id);
-    return object ? { object } : null;
+function layoutItems(layout) {
+  const items = activeFloorParts(layout).map(object => ({ ref: { id: object.id, kind: object.kind }, object }));
+  const points = allSeatSpots(layout);
+  const spots = new Map(points.map(spot => [spot.id, { spot, seats: [] }]));
+  const plan = mapView.plan;
+  for (const seat of layout.seats) {
+    if (seat.areaId) continue;
+    const related = spots.get(claimedSpotId(seat, points));
+    if (related) {
+      related.seats.push(seat);
+    } else {
+      items.push({
+        ref: { id: seat.id, kind: "seat", legacySeatId: seat.id },
+        object: plan.seatPart(seat), seats: { spot: null, seats: [seat] }
+      });
+    }
   }
-  const seats = resolveSpotRemoval(ref, layout);
-  if (!seats) return null;
-  return { object: mapView.plan.seatPart(seats.spot ?? seats.seats[0]), seats };
+  for (const seats of spots.values()) {
+    items.push({ ref: { id: seats.spot.id, kind: "seat" }, object: plan.seatPart(seats.spot), seats });
+  }
+  return items;
 }
 
-function selectionName(selection) {
-  if (!selection) return "";
-  const label = selection.seats?.seats.map(seat => seat.code).join(", ") || selection.object.label;
-  const kind = floorKinds[selection.object.kind].label;
+function selectedLayoutItems(layout = state, refs = state.layoutEdit?.selected ?? []) {
+  if (!refs.length) return [];
+  const key = ({ kind, id, legacySeatId }) => `${kind}:${legacySeatId ? "legacy:" : ""}${id}`;
+  const items = new Map(layoutItems(layout).map(item => [key(item.ref), item]));
+  return refs.map(ref => items.get(key(ref))).filter(Boolean);
+}
+
+function selectionName(items) {
+  if (items.length > 1) return `${items.length}개 선택`;
+  if (!items.length) return "";
+  const [{ seats, object }] = items;
+  const label = seats?.seats.map(seat => seat.code).join(", ") || object.label;
+  const kind = floorKinds[object.kind].label;
   return label ? `${kind} · ${label}` : kind;
+}
+
+function layoutPlacement(edit, point, selection) {
+  const { x, y } = mapView.plan.toBoard(point);
+  if (edit.action === "add") {
+    const kind = edit.adding;
+    return [{ object: floorPart(kind, x, y, ...floorKinds[kind].size) }];
+  }
+  if (!selection.length) return [];
+  const positionsX = selection.map(({ object }) => object.x);
+  const positionsY = selection.map(({ object }) => object.y);
+  const dx = x - (Math.min(...positionsX) + Math.max(...positionsX)) / 2;
+  const dy = y - (Math.min(...positionsY) + Math.max(...positionsY)) / 2;
+  return selection.map(item => ({ ...item, object: { ...item.object, x: item.object.x + dx, y: item.object.y + dy } }));
 }
 
 function layoutPainting() {
   const edit = state.layoutEdit;
-  const selection = layoutSelection()?.object;
+  const items = selectedLayoutItems();
+  const selection = items.map(item => item.object);
   if (!edit?.point) return { selection };
-  const { x, y } = mapView.plan.toBoard(edit.point);
-  if (edit.action === "move") return { selection, preview: selection && { ...selection, x, y } };
-  const kind = edit.adding;
-  return { selection, preview: floorPart(kind, x, y, ...floorKinds[kind].size) };
+  return { selection, preview: layoutPlacement(edit, edit.point, items).map(item => item.object) };
 }
 
 function renderLayoutEditor() {
   const edit = state.layoutEdit;
-  const selection = layoutSelection();
+  const selection = selectedLayoutItems();
   const action = edit?.action;
   const available = state.mode === "register" && !state.draft && !state.spotEdit;
+  const properties = Boolean(selection.length && edit.properties);
+  const region = Boolean(edit?.region && !action && !properties && !state.busy);
+  mapView.setRegionSelecting(region);
   document.body.classList.toggle("is-layout-editing", Boolean(edit));
   document.body.classList.toggle("is-placing-part", action === "move" || action === "add");
   layoutUI.toggle.hidden = !available;
@@ -55,24 +91,28 @@ function renderLayoutEditor() {
   layoutUI.toolbar.hidden = !edit;
   if (!edit) return;
 
-  const properties = Boolean(selection && edit.properties);
   layoutUI["add-tools"].hidden = Boolean(action || properties);
-  layoutUI.selection.hidden = !selection || Boolean(action);
-  layoutUI["selection-label"].textContent = selectionName(selection);
-  layoutUI["edit-size"].hidden = Boolean(selection?.seats);
+  layoutUI.region.setAttribute("aria-pressed", String(region));
+  layoutUI.selection.hidden = (!region && !selection.length) || Boolean(action);
+  layoutUI["selection-label"].textContent = selectionName(selection) || "0개 선택";
+  layoutUI["edit-size"].hidden = selection.length !== 1 || Boolean(selection[0]?.seats);
+  layoutUI.clear.hidden = properties || !selection.length;
   layoutUI["edit-size"].setAttribute("aria-expanded", String(properties));
   layoutUI.properties.hidden = !properties;
   layoutUI.step.hidden = !action;
   const deleting = action === "remove";
   const moving = action === "move";
-  layoutUI["step-label"].textContent = deleting ? `${selectionName(selection)} 삭제` :
-    moving ? "이동 위치 선택" : action ? `${floorKinds[edit.adding].label} 놓을 위치 선택` : "";
+  layoutUI["step-label"].textContent = deleting ? (selection.length > 1 ? `요소 ${selection.length}개 삭제` : `${selectionName(selection)} 삭제`) :
+    moving ? (selection.length > 1 ? "선택 영역의 새 위치" : "이동 위치 선택") :
+    action ? `${floorKinds[edit.adding].label} 놓을 위치 선택` : "";
   layoutUI.apply.textContent = deleting ? "삭제 확인" : moving ? "이 위치로 이동" : "이 위치에 추가";
   layoutUI.apply.classList.toggle("button-primary", !deleting);
   layoutUI.apply.classList.toggle("button-danger", deleting);
-  layoutUI.apply.disabled = state.busy || (deleting ? !selection : !edit.point);
+  layoutUI.apply.disabled = state.busy || (deleting ? !selection.length : !edit.point);
 
-  for (const key of ["kind", "add", "move", "edit-size", "remove", "cancel", "width", "height", "angle",
+  layoutUI.move.disabled = state.busy || !selection.length;
+  layoutUI.remove.disabled = state.busy || !selection.length;
+  for (const key of ["kind", "add", "region", "edit-size", "clear", "cancel", "width", "height", "angle",
     "shape", "label", "save-size", "cancel-size"]) {
     layoutUI[key].disabled = state.busy;
   }
@@ -84,17 +124,36 @@ function presentLayoutChange(message = "", error = false) {
   renderPins();
 }
 
-function chooseLayoutRef(ref) {
+function chooseLayoutRefs(refs) {
   const edit = state.layoutEdit;
-  edit.selected = ref;
+  edit.selected = refs;
   edit.properties = false;
   presentLayoutChange();
 }
 
-function seatDestinationAvailable(point, layout, selectedSeats) {
-  const others = new Set(selectedSeats?.seats.map(seat => seat.id));
-  return !spotAlreadyMarked(point, layout.seats.filter(seat => !others.has(seat.id)),
-    allSeatSpots(layout).filter(spot => spot.id !== selectedSeats?.spot?.id));
+function pickLayoutArea(start, end) {
+  const edit = state.layoutEdit;
+  if (!edit?.region || edit.action || edit.properties || state.busy) return;
+  const a = mapView.plan.toBoard(start), b = mapView.plan.toBoard(end);
+  const left = Math.min(a.x, b.x), right = Math.max(a.x, b.x);
+  const top = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y);
+  const inside = ({ x, y }) => x >= left && x <= right && y >= top && y <= bottom;
+  const refs = layoutItems(state).filter(item => inside(item.object)).map(item => item.ref);
+  chooseLayoutRefs(refs);
+}
+
+function layoutPlacementError(items, layout) {
+  if (!items.length) return "선택한 요소를 다시 확인하세요.";
+  const plan = mapView.plan;
+  if (items.some(({ object }) => !plan.floorZone(plan.fromBoard(object)))) return "도면 밖에 놓이는 요소가 있습니다.";
+  const chairs = items.filter(({ object }) => object.kind === "seat");
+  if (!chairs.length) return "";
+  const movedSpots = new Set(chairs.map(item => item.seats?.spot?.id));
+  const movedSeats = new Set(chairs.flatMap(item => item.seats?.seats.map(seat => seat.id) ?? []));
+  const points = allSeatSpots(layout).filter(spot => !movedSpots.has(spot.id));
+  const seats = layout.seats.filter(seat => !movedSeats.has(seat.id));
+  return chairs.some(({ object }) => spotAlreadyMarked(plan.fromBoard(object), seats, points)) ?
+    "이미 좌석 점이 표시된 위치입니다." : "";
 }
 
 function pickLayoutLocation(point, pointerType) {
@@ -102,13 +161,8 @@ function pickLayoutLocation(point, pointerType) {
   if (edit.action === "remove" || edit.properties) return;
   if (edit.action) {
     const position = { x: Math.round(point.x), y: Math.round(point.y) };
-    const selected = layoutSelection();
-    const placingSeat = edit.action === "add" ? edit.adding === "seat" : Boolean(selected?.seats);
-    let error = "";
-    if (!mapView.plan.floorZone(position)) error = "도면 밖입니다.";
-    else if (placingSeat && !seatDestinationAvailable(position, state, selected?.seats)) {
-      error = "이미 좌석 점이 표시된 위치입니다.";
-    }
+    const items = layoutPlacement(edit, position, selectedLayoutItems());
+    const error = layoutPlacementError(items, state);
     edit.point = error ? null : position;
     presentLayoutChange(error, Boolean(error));
     if (!error && pointerType === "keyboard") layoutUI.apply.focus({ preventScroll: true });
@@ -117,13 +171,13 @@ function pickLayoutLocation(point, pointerType) {
 
   const spot = mapView.seatTargetAt(point);
   if (spot) {
-    chooseLayoutRef({ id: spot.id, kind: "seat" });
+    chooseLayoutRefs([{ id: spot.id, kind: "seat" }]);
     return;
   }
   const board = mapView.plan.toBoard(point);
-  const padding = Math.min(5, boardSize * 3 / (mapView.plan.frame.height * mapView.scale));
+  const padding = Math.min(5, 3 / mapView.boardScale);
   const object = layoutPartAt(activeFloorParts(), board, 0) ?? layoutPartAt(activeFloorParts(), board, padding);
-  chooseLayoutRef(object ? { id: object.id, kind: object.kind } : null);
+  chooseLayoutRefs(object ? [{ id: object.id, kind: object.kind }] : []);
 }
 
 function pickRegisteredLayoutSeat(seat) {
@@ -136,18 +190,25 @@ function pickRegisteredLayoutSeat(seat) {
   const points = allSeatSpots();
   const id = claimedSpotId(seat, points);
   const spot = points.find(item => item.id === id);
-  chooseLayoutRef(spot ? { id, kind: "seat" } : { id: seat.id, kind: "seat", legacySeatId: seat.id });
+  chooseLayoutRefs([spot ? { id, kind: "seat" } : { id: seat.id, kind: "seat", legacySeatId: seat.id }]);
+}
+
+function affectedLayoutSeats(selection) {
+  return selection.flatMap(item => item.seats?.seats ?? []);
 }
 
 function startLayoutAction(action) {
   if (state.busy) return;
   const edit = state.layoutEdit;
-  const selected = layoutSelection();
-  if (action !== "add" && !selected) return;
+  const selected = selectedLayoutItems();
+  if (action !== "add" && !selected.length) return;
   Object.assign(edit, { action, point: null, adding: layoutUI.kind.value, properties: false });
-  if (action === "add") edit.selected = null;
-  const seatCodes = action === "remove" ? selected?.seats?.seats.map(seat => seat.code) : null;
-  presentLayoutChange(seatCodes?.length ? `함께 삭제될 번호 ${seatCodes.join(", ")}` : "");
+  if (action === "add") edit.selected = [];
+  const seats = action === "remove" ? affectedLayoutSeats(selected) : [];
+  edit.review = JSON.stringify(seats);
+  const seatCodes = seats.slice(0, 3).map(seat => seat.code).join(", ");
+  const summary = seats.length > 3 ? `${seatCodes} 외 ${seats.length - 3}개` : seatCodes;
+  presentLayoutChange(summary ? `함께 삭제될 번호 ${summary}` : "");
   (action === "remove" ? layoutUI.apply : ui.canvas).focus({ preventScroll: true });
 }
 
@@ -159,7 +220,8 @@ function cancelLayoutAction() {
 }
 
 function openLayoutProperties() {
-  const object = layoutSelection()?.object;
+  const selection = selectedLayoutItems();
+  const object = selection.length === 1 ? selection[0].object : null;
   if (!object || object.kind === "seat" || state.busy) return;
   layoutUI.width.value = object.width.toFixed(1);
   layoutUI.height.value = object.height.toFixed(1);
@@ -180,10 +242,8 @@ function openLayoutProperties() {
   layoutUI.width.focus({ preventScroll: true });
 }
 
-function placeLayoutSeat(layout, point, selectedSeats) {
+function storeLayoutSeat(layout, point, selectedSeats) {
   const zone = mapView.plan.floorZone(point);
-  if (!zone) return { error: "도면 밖입니다." };
-  if (!seatDestinationAvailable(point, layout, selectedSeats)) return { error: "이미 좌석 점이 표시된 위치입니다." };
   const id = selectedSeats?.spot?.id ?? `manual-${crypto.randomUUID()}`;
   const position = { id, ...point, zone };
   const customIndex = layout.customSpots.findIndex(spot => spot.id === id);
@@ -197,58 +257,72 @@ function placeLayoutSeat(layout, point, selectedSeats) {
     const ids = new Set(selectedSeats.seats.map(seat => seat.id));
     layout.seats = layout.seats.map(seat => ids.has(seat.id) ? { ...seat, ...point, spotId: id } : seat);
   }
-  return { selected: { id, kind: "seat" } };
+  return { id, kind: "seat" };
 }
 
-function updateLayoutObjects(layout, edit, action, properties, before) {
-  const selected = layoutSelection(edit.selected, layout);
-  const point = edit.point;
-  const boardPoint = point && mapView.plan.toBoard(point);
-  if (action === "add") {
-    if (edit.adding === "seat") return placeLayoutSeat(layout, point);
+function storeLayoutPlacement(layout, items) {
+  const added = [];
+  const changed = new Map();
+  const selected = items.map(({ ref, object, seats }) => {
+    if (object.kind === "seat") return storeLayoutSeat(layout, mapView.plan.fromBoard(object), seats);
+    if (ref) {
+      changed.set(ref.id, object);
+      return ref;
+    }
     const id = `manual-${crypto.randomUUID()}`;
-    const kind = edit.adding;
-    const object = floorPart(kind, boardPoint.x, boardPoint.y, ...floorKinds[kind].size, { id });
-    layout.objects = [...activeFloorParts(layout), object];
-    return { selected: { id, kind } };
+    added.push({ ...object, id });
+    return { id, kind: object.kind };
+  });
+  if (added.length || changed.size) {
+    layout.objects = [...activeFloorParts(layout).map(object => changed.get(object.id) ?? object), ...added];
   }
-  if (!selected) return { error: "해당 요소가 이미 삭제되었습니다." };
-  if (selected.seats) {
-    if (action === "move") return placeLayoutSeat(layout, point, selected.seats);
-    if (action !== "remove" || JSON.stringify(selected.seats.seats) !== JSON.stringify(before?.seats?.seats)) {
+  return { selected };
+}
+
+function updateLayoutObjects(layout, edit, action, properties) {
+  const selected = selectedLayoutItems(layout, edit.selected);
+  if (action !== "add" && (!selected.length || selected.length !== edit.selected.length)) {
+    return { error: "선택한 요소가 변경되었습니다. 다시 선택하세요." };
+  }
+  if (action === "add" || action === "move") {
+    const placement = layoutPlacement(edit, edit.point, selected);
+    const error = layoutPlacementError(placement, layout);
+    return error ? { error } : storeLayoutPlacement(layout, placement);
+  }
+  if (action === "remove") {
+    if (JSON.stringify(affectedLayoutSeats(selected)) !== edit.review) {
       return { error: "좌석 정보가 바뀌었습니다. 다시 확인하세요." };
     }
-    applySpotRemoval(layout, selected.seats);
-    return { selected: null };
+    const parts = new Set();
+    for (const item of selected) {
+      if (item.seats) applySpotRemoval(layout, item.seats);
+      else parts.add(item.ref.id);
+    }
+    if (parts.size) layout.objects = activeFloorParts(layout).filter(object => !parts.has(object.id));
+    return { selected: [] };
   }
-  const { id } = edit.selected;
-  const objects = activeFloorParts(layout);
-  if (action === "remove") {
-    layout.objects = objects.filter(object => object.id !== id);
-    return { selected: null };
-  }
-  const change = action === "move" ? boardPoint : properties;
-  layout.objects = objects.map(object => object.id === id ? { ...object, ...change } : object);
+  if (selected.length !== 1 || selected[0].seats) return { error: "크기를 바꿀 요소를 하나 선택하세요." };
+  const [{ ref }] = selected;
+  layout.objects = activeFloorParts(layout).map(object => object.id === ref.id ? { ...object, ...properties } : object);
   return { selected: edit.selected };
 }
 
 async function saveLayoutChange(action, properties) {
   const edit = state.layoutEdit;
-  if (!edit || state.busy) return;
+  if (!edit || state.busy || !action) return;
   if ((action === "move" || action === "add") && !edit.point) return;
-  const before = layoutSelection();
+  const pending = { ...edit };
   setBusy(true);
   let message;
   let failed = false;
   try {
-    const result = await updateSeatData(layout => updateLayoutObjects(layout, edit, action, properties, before));
+    const result = await updateSeatData(layout => updateLayoutObjects(layout, pending, action, properties));
     if (result.error) {
       failed = true;
       message = result.error;
       refreshSeatData();
-      if (!layoutSelection()) {
-        Object.assign(edit, { selected: null, action: null, point: null, properties: false });
-      }
+      const selected = selectedLayoutItems().map(item => item.ref);
+      Object.assign(edit, { selected, action: null, point: null, properties: false });
     } else {
       Object.assign(edit, { selected: result.selected, action: null, point: null, properties: false });
       message = { add: "요소를 추가했습니다.", move: "위치를 저장했습니다.", remove: "요소를 삭제했습니다.", resize: "변경 내용을 저장했습니다." }[action];
@@ -276,6 +350,15 @@ function bindLayoutEditor() {
     if (opening) ui.canvas.focus({ preventScroll: true });
   });
   layoutUI.add.addEventListener("click", () => startLayoutAction("add"));
+  layoutUI.region.addEventListener("click", () => {
+    state.layoutEdit.region = !state.layoutEdit.region;
+    presentLayoutChange();
+    ui.canvas.focus({ preventScroll: true });
+  });
+  layoutUI.clear.addEventListener("click", () => {
+    chooseLayoutRefs([]);
+    ui.canvas.focus({ preventScroll: true });
+  });
   layoutUI.move.addEventListener("click", () => startLayoutAction("move"));
   layoutUI.remove.addEventListener("click", () => startLayoutAction("remove"));
   layoutUI.apply.addEventListener("click", () => saveLayoutChange(state.layoutEdit?.action));

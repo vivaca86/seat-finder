@@ -1,5 +1,5 @@
 class MapView {
-  constructor(stage, markerLayer, { plan, pick, zoomChange }) {
+  constructor(stage, markerLayer, { plan, pick, selectRegion, zoomChange }) {
     this.canvas = stage.querySelector("canvas");
     this.ctx = this.canvas.getContext("2d");
     this.areaLabel = stage.querySelector(".map-area-label");
@@ -8,6 +8,7 @@ class MapView {
     this.seatPoints = [];
     this.seatTargets = [];
     this.pick = pick;
+    this.selectRegion = selectRegion;
     this.zoomChange = zoomChange;
     this.pointers = new Map();
     this.plan = plan;
@@ -34,7 +35,8 @@ class MapView {
 
   get scaleX() { return this.scale * this.plan.horizontalScale; }
 
-  get seatTargetRadius() { return Math.max(3.2, Math.min(8, this.scale * 13)); }
+  get boardScale() { return this.plan.frame.height * this.scale / boardSize; }
+  get seatTargetRadius() { return Math.max(3.2, Math.min(8, this.boardScale * 3.2)); }
 
   seatTargetAt(point) {
     return nearestSeatSpot(this.seatTargets, point, (this.seatTargetRadius + 1) / this.scale, this.plan.horizontalScale);
@@ -58,6 +60,17 @@ class MapView {
     this.partSelection = selection;
     this.partPreview = preview;
     this.requestDraw();
+  }
+
+  setRegionSelecting(enabled) {
+    this.regionSelecting = enabled;
+    this.canvas.classList.toggle("is-selecting-region", enabled);
+    this.markerLayer.classList.toggle("is-selecting-region", enabled);
+    if (!enabled && this.regionDrag) {
+      this.regionDrag = null;
+      this.moved = true;
+      this.requestDraw();
+    }
   }
 
   moveTo(point, zoom) {
@@ -104,6 +117,13 @@ class MapView {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
+  insideScreen({ x, y }) {
+    return {
+      x: Math.max(0, Math.min(this.width, x)),
+      y: Math.max(0, Math.min(this.height, y))
+    };
+  }
+
   pan(dx, dy) {
     this.moveTo({ x: this.center.x - dx / this.scaleX, y: this.center.y - dy / this.scale }, this.zoom);
   }
@@ -121,6 +141,7 @@ class MapView {
   bindControls() {
     this.canvas.addEventListener("wheel", event => {
       event.preventDefault();
+      if (this.regionDrag) return;
       const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
       this.zoomAt(Math.exp(-pixels * 0.0016), this.screenPoint(event));
     }, { passive: false });
@@ -131,8 +152,15 @@ class MapView {
       if (this.pointers.size === 0) {
         this.downPoint = point;
         this.moved = false;
+        if (this.regionSelecting) {
+          event.preventDefault();
+          const start = this.insideScreen(point);
+          this.regionDrag = { start, end: start };
+        }
       } else {
         this.moved = true;
+        this.regionDrag = null;
+        this.requestDraw();
       }
       this.pointers.set(event.pointerId, point);
       this.canvas.setPointerCapture(event.pointerId);
@@ -146,6 +174,12 @@ class MapView {
         return;
       }
       this.pointers.set(event.pointerId, next);
+      if (this.regionDrag) {
+        this.regionDrag.end = this.insideScreen(next);
+        this.moved ||= Math.hypot(next.x - this.downPoint.x, next.y - this.downPoint.y) > 5;
+        this.requestDraw();
+        return;
+      }
       const second = Array.from(this.pointers.entries()).find(([id]) => id !== event.pointerId)?.[1];
       if (second) {
         const oldMid = { x: (previous.x + second.x) / 2, y: (previous.y + second.y) / 2 };
@@ -167,6 +201,15 @@ class MapView {
       if (!this.pointers.delete(event.pointerId)) return;
       if (this.pointers.size > 0) return;
       this.canvas.classList.remove("is-panning");
+      const region = this.regionDrag;
+      if (region) {
+        this.regionDrag = null;
+        this.requestDraw();
+        if (event.type === "pointerup" && this.moved) {
+          this.selectRegion(this.toFloor(region.start), this.toFloor(this.insideScreen(this.screenPoint(event))));
+          return;
+        }
+      }
       if (event.type === "pointerup" && !this.moved) this.pick(this.toFloor(this.screenPoint(event)), event.pointerType);
     };
     for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
@@ -250,6 +293,22 @@ class MapView {
     ctx.restore();
   }
 
+  drawSelectionRegion(ratio) {
+    if (!this.regionDrag || !this.moved) return;
+    const { ctx, regionDrag: { start, end } } = this;
+    const x = Math.min(start.x, end.x), y = Math.min(start.y, end.y);
+    const w = Math.abs(end.x - start.x), h = Math.abs(end.y - start.y);
+    ctx.save();
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.fillStyle = "#12635820";
+    ctx.strokeStyle = "#126358";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 3]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+
   position(node, point, forceHidden = false) {
     const { x, y } = this.toScreen(point);
     node.hidden = forceHidden || x < 0 || y < 0 || x > this.width || y > this.height;
@@ -286,6 +345,7 @@ class MapView {
     if (this.landmarkArea) this.plan.drawLandmarkArea(ctx, this.landmarkArea);
     this.drawSeatTargets();
     ctx.restore();
+    this.drawSelectionRegion(ratio);
     this.areaLabel.hidden = !this.landmarkArea;
     if (this.landmarkArea) {
       const { x, y, width } = this.landmarkArea.bounds;

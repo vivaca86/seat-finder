@@ -100,12 +100,14 @@
           <div class="layout-row" id="layout-add-tools">
             <select id="layout-kind" aria-label="추가할 도면 요소"></select>
             <button type="button" class="button button-outline map-action" id="layout-add">추가</button>
+            <button type="button" class="button button-outline map-action" id="layout-region" aria-pressed="false">영역 선택</button>
           </div>
           <div class="layout-row" id="layout-selection" hidden>
             <strong id="layout-selection-label" aria-live="polite"></strong>
             <button type="button" class="button button-outline map-action" id="layout-move">이동</button>
             <button type="button" class="button button-outline map-action" id="layout-edit-size" aria-controls="layout-properties">크기·각도</button>
             <button type="button" class="button button-outline map-action layout-delete" id="layout-remove">삭제</button>
+            <button type="button" class="text-button selection-clear" id="layout-clear">선택 해제</button>
           </div>
           <form id="layout-properties" class="layout-row layout-properties" hidden>
             <label>가로<input id="layout-width" type="number" inputmode="decimal" min="2" max="620" step="0.1" required></label>
