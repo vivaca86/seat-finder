@@ -136,7 +136,7 @@ function refreshSeatData() {
 
 async function updateSeatData(update) {
   const floor = state.floor;
-  if (!seatSync.canEdit) return { error: "편집 링크를 다시 열어 주세요." };
+  if (!ensureSeatEditor()) return { error: "편집 링크를 연결해 주세요." };
   if (seatSync.status !== "ready") return { error: "공유 저장에 연결되면 다시 저장하세요." };
   try {
     const result = await seatSync.store.updateCloudFloor(floor, saved => {
@@ -154,7 +154,8 @@ async function updateSeatData(update) {
   } catch (error) {
     if (error.code !== "permission-denied") throw error;
     setSeatEditor(false);
-    return { error: "편집 링크 권한을 확인해 주세요." };
+    ensureSeatEditor();
+    return { error: "편집 링크를 다시 연결해 주세요." };
   }
 }
 
@@ -494,7 +495,7 @@ function pickSeatLocation(point, pointerType) {
     return;
   }
   const spot = mapView.seatTargetAt(point);
-  if (!spot) return;
+  if (!spot || !ensureSeatEditor()) return;
   if (state.spotEdit?.mode === "remove") {
     previewSpotRemoval(spot, pointerType);
     return;
@@ -508,6 +509,7 @@ function pickSeatLocation(point, pointerType) {
 
 function editSeat(seat) {
   if (state.busy || state.confirming || state.spotEdit || state.layoutEdit) return;
+  if (!ensureSeatEditor()) return;
   const area = legacyArea(seat.areaId);
   if (area) focusArea(area);
   else mapView.focus(seat);
@@ -539,11 +541,6 @@ function setBusy(value) {
   const point = state.spotEdit?.point;
   ui.saveSpot.disabled = value || !point || (state.spotEdit.mode === "remove" && !resolveSpotRemoval(point));
   ui.cancelSpot.disabled = value;
-  if (!value && seatSync.returnToFind) {
-    seatSync.returnToFind = false;
-    changeMode("find");
-    return;
-  }
   renderFloorPicker();
   renderLayoutEditor();
   renderSeatSync();
@@ -624,6 +621,7 @@ function finishSpotEdit(message = "") {
 
 function startSpotEdit(mode) {
   if (state.mode !== "register" || state.draft || state.spotEdit || state.layoutEdit || state.busy) return;
+  if (!ensureSeatEditor()) return;
   state.spotEdit = { mode, point: null };
   showMessage(ui.registerMessage, "");
   showMessage(ui.spotMessage, "");
@@ -675,8 +673,7 @@ ui.saveSpot.addEventListener("click", async () => {
 });
 
 ui.mode.addEventListener("click", () => {
-  if (state.mode === "register") changeMode("find");
-  else requestSeatEditor();
+  changeMode(state.mode === "register" ? "find" : "register");
 });
 ui.floorToggle.addEventListener("click", () => setFloorMenu(ui.floorList.hidden));
 ui.floorPicker.addEventListener("keydown", event => {

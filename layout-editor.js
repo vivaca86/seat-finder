@@ -343,6 +343,7 @@ function bindLayoutEditor() {
   layoutUI.toggle.addEventListener("click", () => {
     if (state.busy || state.mode !== "register" || state.draft || state.spotEdit) return;
     const opening = !state.layoutEdit;
+    if (opening && !ensureSeatEditor()) return;
     if (opening) resetLayoutEditor();
     else state.layoutEdit = null;
     presentLayoutChange();

@@ -7,7 +7,7 @@ const editorUI = Object.fromEntries([
 
 const seatSync = {
   store: null, canEdit: null, status: "starting", records: new Map(),
-  legacy: null, unavailableSources: [], busy: false, enterEditor: false, unlocking: false, editorMessage: ""
+  legacy: null, unavailableSources: [], busy: false, unlocking: false, editorMessage: ""
 };
 
 function syncSearchMessage() {
@@ -100,16 +100,10 @@ function openSeatSync() {
   void scanLegacySeatData();
 }
 
-function editorIsReady() {
-  return seatSync.canEdit && seatSync.status === "ready";
-}
-
 function renderEditorAccess() {
   const { canEdit, status, unlocking } = seatSync;
-  if (state.mode === "find" && !editorIsReady()) ui.mode.setAttribute("aria-haspopup", "dialog");
-  else ui.mode.removeAttribute("aria-haspopup");
   editorUI.form.hidden = canEdit !== false && !unlocking;
-  editorUI.submit.disabled = unlocking || status !== "ready";
+  editorUI.submit.disabled = unlocking || status !== "ready" || !editorUI.link.value.trim();
 
   let message = "";
   if (status !== "ready") message = syncSearchMessage();
@@ -117,16 +111,10 @@ function renderEditorAccess() {
   showMessage(editorUI.connection, message);
 }
 
-function requestSeatEditor() {
-  if (editorIsReady()) changeMode("register");
-  else editorUI.dialog.showModal();
-}
-
-function openRequestedEditor() {
-  if ((!seatSync.enterEditor && !editorUI.dialog.open) || !editorIsReady()) return;
-  seatSync.enterEditor = false;
-  if (editorUI.dialog.open) editorUI.dialog.close();
-  changeMode("register");
+function ensureSeatEditor() {
+  if (seatSync.canEdit) return true;
+  if (!editorUI.dialog.open) editorUI.dialog.showModal();
+  return false;
 }
 
 function editorKey(link) {
@@ -148,16 +136,17 @@ function clearEditorFormError() {
 
 async function submitEditorLink(event) {
   event.preventDefault();
-  if (seatSync.unlocking || seatSync.status !== "ready") return;
+  const link = editorUI.link.value.trim();
+  if (seatSync.unlocking || seatSync.status !== "ready" || !link) return;
   clearEditorFormError();
   seatSync.unlocking = true;
   renderEditorAccess();
   try {
-    await enableSeatEditor(editorKey(new URL(editorUI.link.value)));
+    await enableSeatEditor(editorKey(new URL(link)));
   } catch {
     if (editorUI.dialog.open) {
       editorUI.link.setAttribute("aria-invalid", "true");
-      showMessage(editorUI.message, "편집 링크를 확인해 주세요.", "error");
+      showMessage(editorUI.message, "이전에 받은 편집 링크를 확인해 주세요.", "error");
       editorUI.link.focus();
     }
   } finally {
@@ -175,17 +164,12 @@ function receiveSeatSync({ status, records }) {
   renderUpdatedSeatData();
   renderSeatSync();
   if (seatSync.editorMessage) showMessage(ui.storageMessage, seatSync.editorMessage, "error");
-  openRequestedEditor();
 }
 
 function setSeatEditor(canEdit) {
   seatSync.canEdit = canEdit;
-  if (canEdit === false && state.mode === "register") {
-    if (state.busy) seatSync.returnToFind = true;
-    else changeMode("find");
-  }
+  if (canEdit && editorUI.dialog.open) editorUI.dialog.close();
   renderSeatSync();
-  openRequestedEditor();
 }
 
 function sameSavedPosition(a, b) {
@@ -285,18 +269,24 @@ async function startSeatSync() {
   editorUI.dialog.addEventListener("close", () => {
     editorUI.form.reset();
     clearEditorFormError();
+    renderEditorAccess();
   });
   editorUI.form.addEventListener("submit", submitEditorLink);
-  editorUI.link.addEventListener("input", clearEditorFormError);
+  editorUI.link.addEventListener("input", () => {
+    clearEditorFormError();
+    renderEditorAccess();
+  });
 
   const link = new URL(window.location.href);
   const editKey = editorKey(link);
   if (editKey !== null) {
     link.hash = "";
     history.replaceState(history.state, "", link);
+    changeMode("register");
+  } else {
+    renderSeatSync();
   }
 
-  renderSeatSync();
   try {
     seatSync.store = await import("./cloud-store.js?v=editor-menu");
     seatSync.store.watchLayouts(receiveSeatSync);
@@ -309,8 +299,6 @@ async function startSeatSync() {
   if (editKey === null) return;
   try {
     await enableSeatEditor(editKey);
-    seatSync.enterEditor = true;
-    openRequestedEditor();
   } catch {
     seatSync.editorMessage = "편집 링크를 확인하고 다시 열어 주세요.";
     showMessage(ui.storageMessage, seatSync.editorMessage, "error");
