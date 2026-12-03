@@ -2,7 +2,7 @@ const syncUI = Object.fromEntries([
   "open", "dialog", "close", "import-panel", "import-summary", "import", "connection", "message"
 ].map(name => [name, document.getElementById(`sync-${name}`)]));
 const editorUI = Object.fromEntries([
-  "open", "dialog", "close", "connection", "form", "link", "submit", "message"
+  "open", "dialog", "close", "connection", "form", "password", "submit", "message"
 ].map(name => [name, document.getElementById(`editor-${name}`)]));
 
 const seatSync = {
@@ -104,7 +104,7 @@ function renderEditorAccess() {
   const { canEdit, status, unlocking } = seatSync;
   editorUI.open.hidden = state.mode !== "register" || canEdit !== false;
   editorUI.form.hidden = canEdit !== false && !unlocking;
-  editorUI.submit.disabled = unlocking || status !== "ready" || !editorUI.link.value.trim();
+  editorUI.submit.disabled = unlocking || status !== "ready" || !editorPassword();
 
   let message = "";
   if (status !== "ready") message = syncSearchMessage();
@@ -126,9 +126,8 @@ function takeEditorKeyFromAddress() {
   return key;
 }
 
-async function enableSeatEditor(key) {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(key ?? "")) throw new Error("Invalid editor link");
-  await seatSync.store.enableEditor(key);
+async function enableSeatEditor(secret) {
+  await seatSync.store.enableEditor(secret);
   if (seatSync.editorMessage) showMessage(ui.storageMessage, "");
   seatSync.editorMessage = "";
   setSeatEditor(true);
@@ -138,32 +137,38 @@ async function enableSeatEditor(key) {
 async function connectEditorAddress(key) {
   if (key === null) return;
   try {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(key)) throw new Error("Invalid editor link");
     await enableSeatEditor(key);
   } catch {
-    seatSync.editorMessage = "편집 링크를 확인하고 다시 열어 주세요.";
+    seatSync.editorMessage = "상단의 편집 비밀번호를 입력해 주세요.";
     showMessage(ui.storageMessage, seatSync.editorMessage, "error");
   }
 }
 
+function editorPassword() {
+  return editorUI.password.value.normalize("NFKC").toUpperCase().replace(/[\s-]/g, "");
+}
+
 function clearEditorFormError() {
-  editorUI.link.removeAttribute("aria-invalid");
+  editorUI.password.removeAttribute("aria-invalid");
   showMessage(editorUI.message, "");
 }
 
-async function submitEditorLink(event) {
+async function submitEditorPassword(event) {
   event.preventDefault();
-  const link = editorUI.link.value.trim();
-  if (seatSync.unlocking || seatSync.status !== "ready" || !link) return;
+  const password = editorPassword();
+  if (seatSync.unlocking || seatSync.status !== "ready" || !password) return;
   clearEditorFormError();
   seatSync.unlocking = true;
   renderEditorAccess();
   try {
-    await enableSeatEditor(editorKey(new URL(link)));
-  } catch {
+    await enableSeatEditor(`password:${password}`);
+  } catch (error) {
     if (editorUI.dialog.open) {
-      editorUI.link.setAttribute("aria-invalid", "true");
-      showMessage(editorUI.message, "이전에 받은 편집 링크를 확인해 주세요.", "error");
-      editorUI.link.focus();
+      const denied = error.code === "permission-denied";
+      if (denied) editorUI.password.setAttribute("aria-invalid", "true");
+      showMessage(editorUI.message, denied ? "비밀번호가 맞지 않습니다." : "편집 권한을 연결할 수 없습니다. 다시 시도해 주세요.", "error");
+      editorUI.password.focus();
     }
   } finally {
     seatSync.unlocking = false;
@@ -289,8 +294,8 @@ async function startSeatSync() {
     clearEditorFormError();
     renderEditorAccess();
   });
-  editorUI.form.addEventListener("submit", submitEditorLink);
-  editorUI.link.addEventListener("input", () => {
+  editorUI.form.addEventListener("submit", submitEditorPassword);
+  editorUI.password.addEventListener("input", () => {
     clearEditorFormError();
     renderEditorAccess();
   });

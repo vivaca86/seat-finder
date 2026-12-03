@@ -137,7 +137,7 @@ function refreshSeatData() {
 
 async function updateSeatData(update) {
   const floor = state.floor;
-  if (!seatSync.canEdit) return { error: "상단에서 편집 연결을 완료해 주세요." };
+  if (!seatSync.canEdit) return { error: "상단에서 편집 비밀번호를 입력해 주세요." };
   if (seatSync.status !== "ready") return { error: "공유 저장에 연결되면 다시 저장하세요." };
   try {
     const result = await seatSync.store.updateCloudFloor(floor, saved => {
@@ -155,7 +155,7 @@ async function updateSeatData(update) {
   } catch (error) {
     if (error.code !== "permission-denied") throw error;
     setSeatEditor(false);
-    return { error: "상단에서 편집 연결을 다시 해 주세요." };
+    return { error: "상단에서 편집 비밀번호를 다시 입력해 주세요." };
   }
 }
 
