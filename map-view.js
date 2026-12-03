@@ -65,6 +65,11 @@ class MapView {
     this.requestDraw();
   }
 
+  setPhotoReference(photo) {
+    this.photoReference = photo;
+    this.requestDraw();
+  }
+
   setRegionSelecting(enabled) {
     this.regionSelecting = enabled;
     this.canvas.classList.toggle("is-selecting-region", enabled);
@@ -379,6 +384,12 @@ class MapView {
     ctx.restore();
     this.drawSelectionRegion(ratio);
     this.drawRotationHandle(ratio);
+    if (this.photoReference) {
+      ctx.save();
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      drawPhotoReference(ctx, this.photoReference, point => this.toScreen(point));
+      ctx.restore();
+    }
     this.areaLabel.hidden = !this.landmarkArea;
     if (this.landmarkArea) {
       const { x, y, width } = this.landmarkArea.bounds;

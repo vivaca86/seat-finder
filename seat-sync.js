@@ -1,5 +1,5 @@
 const syncUI = Object.fromEntries([
-  "open", "dialog", "close", "import-panel", "import-summary", "import", "connection", "message"
+  "open", "dialog", "close", "import-panel", "import-summary", "import", "connection", "message", "undo"
 ].map(name => [name, document.getElementById(`sync-${name}`)]));
 const editorUI = Object.fromEntries([
   "open", "dialog", "close", "connection", "form", "password", "submit", "message"
@@ -7,6 +7,7 @@ const editorUI = Object.fromEntries([
 
 const seatSync = {
   store: null, canEdit: null, status: "starting", records: new Map(),
+  undoRevisions: new Map(), stopUndo: null,
   legacy: null, unavailableSources: [], busy: false, unlocking: false, editorMessage: ""
 };
 
@@ -91,6 +92,44 @@ function renderSeatSync() {
   else if (status !== "ready") connection = syncSearchMessage();
   showMessage(syncUI.connection, connection);
   renderEditorAccess();
+  renderFloorUndo();
+}
+
+function currentUndoRevision() {
+  const revision = seatSync.records.get(state.floor)?.revision;
+  return revision && seatSync.undoRevisions.get(state.floor) === revision ? revision : null;
+}
+
+function renderFloorUndo() {
+  syncUI.undo.hidden = state.mode !== "register" || !seatSync.canEdit || Boolean(state.photoEdit);
+  syncUI.undo.disabled = syncUI.undo.hidden || seatSync.status !== "ready" || seatSync.busy || state.busy ||
+    Boolean(state.draft || state.spotEdit || state.layoutEdit?.action || state.layoutEdit?.properties) ||
+    currentUndoRevision() === null;
+}
+
+async function undoFloorChange() {
+  if (syncUI.undo.disabled) return;
+  const floor = state.floor;
+  const revision = currentUndoRevision();
+  if (revision === null) return;
+  setBusy(true);
+  try {
+    const result = await seatSync.store.undoCloudFloor(floor, revision, emptySeatData());
+    if (result.error) {
+      showMessage(ui.spotMessage, result.error, "error");
+      return;
+    }
+    acceptSharedFloor(floor, result.record);
+    if (seatSync.undoRevisions.get(floor) === revision) seatSync.undoRevisions.delete(floor);
+    rewindBatchRegistration(revision);
+    renderUpdatedSeatData();
+    showMessage(ui.spotMessage, `${floor}층 마지막 변경을 되돌렸습니다.`, "success");
+  } catch (error) {
+    if (error.code === "permission-denied") setSeatEditor(false);
+    showMessage(ui.spotMessage, "변경을 되돌릴 수 없습니다. 공유 저장 연결을 확인해 주세요.", "error");
+  } finally {
+    setBusy(false);
+  }
 }
 
 function openSeatSync() {
@@ -190,6 +229,16 @@ function receiveSeatSync({ status, records }) {
 function setSeatEditor(canEdit) {
   seatSync.canEdit = canEdit;
   if (canEdit && editorUI.dialog.open) editorUI.dialog.close();
+  if (canEdit && !seatSync.stopUndo) {
+    seatSync.stopUndo = seatSync.store.watchFloorUndo(revisions => {
+      seatSync.undoRevisions = revisions;
+      renderFloorUndo();
+    });
+  } else if (!canEdit && seatSync.stopUndo) {
+    seatSync.stopUndo();
+    seatSync.stopUndo = null;
+    seatSync.undoRevisions.clear();
+  }
   renderRegister();
   renderSeatSync();
 }
@@ -287,6 +336,7 @@ async function startSeatSync() {
   syncUI.open.addEventListener("click", () => openSeatSync());
   syncUI.close.addEventListener("click", () => syncUI.dialog.close());
   syncUI.import.addEventListener("click", importLegacySeatData);
+  syncUI.undo.addEventListener("click", undoFloorChange);
   editorUI.open.addEventListener("click", () => editorUI.dialog.showModal());
   editorUI.close.addEventListener("click", () => editorUI.dialog.close());
   editorUI.dialog.addEventListener("close", () => {
@@ -303,7 +353,7 @@ async function startSeatSync() {
   const editKey = takeEditorKeyFromAddress();
   renderSeatSync();
   try {
-    seatSync.store = await import("./cloud-store.js?v=editor-menu");
+    seatSync.store = await import("./cloud-store.js?v=editor-tools");
     seatSync.store.watchLayouts(receiveSeatSync);
     seatSync.store.watchEditor(setSeatEditor);
   } catch {

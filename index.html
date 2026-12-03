@@ -7,17 +7,19 @@
   <meta name="description" content="층별 도면에서 좌석 번호로 위치를 찾고 좌석을 등록합니다.">
   <title>자리 찾기</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=rotate">
+  <link rel="stylesheet" href="styles.css?v=editor-tools">
   <script defer src="floor-objects.js"></script>
   <script defer src="floor-layouts.js?v=aligned-worktops"></script>
   <script defer src="floor-plan.js"></script>
   <script defer src="seat-spots.js"></script>
   <script defer src="assets/floor-chairs.js"></script>
   <script defer src="assets/floor-worktops.js"></script>
-  <script defer src="map-view.js?v=rotate"></script>
-  <script defer src="layout-editor.js?v=rotate-touch"></script>
-  <script defer src="seat-sync.js?v=editor-password"></script>
-  <script defer src="app.js?v=rotate"></script>
+  <script defer src="map-view.js?v=editor-tools"></script>
+  <script defer src="layout-editor.js?v=editor-tools"></script>
+  <script defer src="seat-sync.js?v=editor-tools"></script>
+  <script defer src="batch-entry.js"></script>
+  <script defer src="photo-review.js"></script>
+  <script defer src="app.js?v=editor-tools"></script>
 </head>
 <body data-mode="find">
   <header class="site-header">
@@ -91,6 +93,9 @@
             <span class="map-coverage" id="map-coverage" hidden></span>
           </div>
           <div class="map-header-actions">
+            <button type="button" class="button button-outline map-action" id="batch-open" aria-haspopup="dialog" hidden>연속 등록</button>
+            <button type="button" class="button button-outline map-action" id="photo-open" aria-controls="photo-tools" aria-expanded="false" hidden>사진으로 수정</button>
+            <button type="button" class="button button-outline map-action" id="sync-undo" title="이 층의 마지막 변경 되돌리기" hidden>되돌리기</button>
             <div class="map-spot-actions" id="spot-tools" role="group" aria-label="좌석 점 관리" hidden>
               <button type="button" class="button button-outline map-action" id="start-spot">좌석 점 추가</button>
               <button type="button" class="button button-outline map-action" id="start-spot-removal">좌석 점 삭제</button>
@@ -101,6 +106,33 @@
             </div>
             <button type="button" class="button button-outline map-action" id="layout-toggle" aria-expanded="false" aria-controls="layout-toolbar" hidden>도면 편집</button>
           </div>
+        </div>
+        <div class="layout-toolbar" id="batch-tools" hidden>
+          <div class="layout-row">
+            <strong id="batch-next" aria-live="polite"></strong>
+            <span class="editor-progress" id="batch-progress"></span>
+            <select id="batch-zone" aria-label="숫자만 입력한 번호에 붙일 구역"></select>
+            <button type="button" class="button button-outline map-action" id="batch-skip">건너뛰기</button>
+            <button type="button" class="button button-outline map-action" id="batch-stop">끝내기</button>
+          </div>
+          <p class="field-message" id="batch-message" role="status" hidden></p>
+        </div>
+        <div class="layout-toolbar" id="photo-tools" hidden>
+          <div class="layout-row" id="photo-request">
+            <button type="button" class="button button-outline map-action" id="photo-camera" aria-pressed="false">촬영 위치·방향</button>
+            <button type="button" class="button button-outline map-action" id="photo-region" aria-pressed="false">수정 구역</button>
+            <button type="button" class="button button-outline map-action" id="photo-attach">사진 첨부</button>
+            <input id="photo-files" type="file" accept="image/*" multiple hidden>
+            <button type="button" class="button button-outline map-action" id="photo-download" disabled>사진 요청 자료 저장</button>
+          </div>
+          <div class="layout-row">
+            <button type="button" class="button button-outline map-action" id="photo-import">시안 불러오기</button>
+            <input id="photo-draft-file" type="file" accept=".json,application/json" hidden>
+            <button type="button" class="button button-outline map-action" id="photo-compare" aria-pressed="false" hidden>현재 도면 보기</button>
+            <button type="button" class="button button-primary map-action" id="photo-apply" hidden>시안 적용</button>
+            <button type="button" class="button button-outline map-action" id="photo-close">닫기</button>
+          </div>
+          <p class="field-message" id="photo-message" role="status"></p>
         </div>
         <div class="layout-toolbar" id="layout-toolbar" hidden>
           <div class="layout-row" id="layout-add-tools">
@@ -162,6 +194,20 @@
     </div>
     <p class="app-notice" id="storage-message" role="alert" hidden></p>
   </main>
+  <dialog class="sync-dialog" id="batch-dialog" aria-labelledby="batch-title">
+    <div class="sync-heading">
+      <h2 id="batch-title">연속 등록</h2>
+      <button type="button" class="icon-button" id="batch-close" aria-label="닫기"><span class="icon icon-close" aria-hidden="true"></span></button>
+    </div>
+    <form id="batch-form">
+      <label for="batch-list">등록할 번호 목록</label>
+      <textarea class="batch-list" id="batch-list" rows="5" maxlength="50000" placeholder="4N-012&#10;4S-015" aria-describedby="batch-problem" autocomplete="off" spellcheck="false" required autofocus></textarea>
+      <p class="field-message" id="batch-problem" role="status" hidden></p>
+      <div class="form-actions">
+        <button type="submit" class="button button-primary">연속 등록 시작</button>
+      </div>
+    </form>
+  </dialog>
   <dialog class="sync-dialog" id="editor-dialog" aria-labelledby="editor-title">
     <div class="sync-heading">
       <h2 id="editor-title">편집 비밀번호</h2>

@@ -110,9 +110,10 @@ function renderLayoutEditor() {
   const edit = state.layoutEdit;
   const selection = selectedLayoutItems();
   const action = edit?.action;
-  const available = state.mode === "register" && (seatSync.canEdit || edit) && !state.draft && !state.spotEdit;
+  const available = state.mode === "register" && (seatSync.canEdit || edit) &&
+    !state.draft && !state.spotEdit && !state.batch && !state.photoEdit;
   const properties = Boolean(selection.length && edit.properties);
-  const region = Boolean(edit?.region && !action && !properties && !state.busy);
+  const region = state.photoEdit ? photoRegionSelecting() : Boolean(edit?.region && !action && !properties && !state.busy);
   mapView.setRegionSelecting(region);
   document.body.classList.toggle("is-layout-editing", Boolean(edit));
   document.body.classList.toggle("is-placing-part", action === "move" || action === "add");
@@ -432,7 +433,7 @@ async function saveLayoutChange(action, properties) {
 function bindLayoutEditor() {
   layoutUI.kind.replaceChildren(...Object.entries(floorKinds).map(([kind, { label }]) => new Option(label, kind)));
   layoutUI.toggle.addEventListener("click", () => {
-    if (state.busy || state.mode !== "register" || state.draft || state.spotEdit) return;
+    if (state.busy || state.mode !== "register" || state.draft || state.spotEdit || state.batch || state.photoEdit) return;
     const opening = !state.layoutEdit;
     if (opening && !seatSync.canEdit) return;
     if (opening) resetLayoutEditor();
