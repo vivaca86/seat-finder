@@ -43,6 +43,16 @@ body[data-mode="find"] .header-row { justify-content: center; }
 .search-field .icon-button { flex: none; color: #414644; border-radius: 4px; }
 .search-field .icon-button:hover, .header-action:hover { background: #f0f1f1; }
 .header-action { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 37px; min-height: 40px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: #424846; font-size: .875rem; }
+.header-actions { flex: none; display: flex; gap: 2px; }
+.sync-dialog { width: min(390px, calc(100% - 24px)); max-height: calc(100svh - 28px); padding: 18px; border: 1px solid var(--border); border-radius: 8px; color: inherit; background: #fff; }
+.sync-dialog::backdrop { background: #25393265; }
+.sync-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.sync-heading h2 { font-size: 1.05rem; }
+.sync-dialog input + label { margin-top: 12px; }
+.sync-dialog .text-button { margin-top: 9px; }
+.sync-user { font-size: .9375rem; overflow-wrap: anywhere; }
+.sync-import { margin-block: 12px; padding: 11px; border: 1px solid #d7e6e1; border-radius: 6px; background: #f5faf8; }
+.sync-import .field-message { margin: 0 0 9px; }
 .page { padding-block: 16px 28px; }
 body[data-mode="find"] .page { padding-top: 13px; }
 

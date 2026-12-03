@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /accounts/{owner}/floors/{floor} {
+      function ownsFloor() {
+        return request.auth != null && request.auth.uid == owner;
+      }
+
+      allow read: if ownsFloor();
+      allow create, update: if ownsFloor()
+        && floor.matches('^[2-9]$')
+        && request.resource.data.keys().hasOnly(['layout', 'imports', 'revision'])
+        && request.resource.data.layout is string
+        && request.resource.data.layout.size() <= 950000
+        && request.resource.data.imports is list
+        && request.resource.data.revision is int
+        && request.resource.data.revision > 0;
+    }
+  }
+}

@@ -329,7 +329,7 @@ async function saveLayoutChange(action, properties) {
     }
   } catch {
     failed = true;
-    message = "변경 사항을 저장할 수 없습니다. 브라우저의 저장 공간을 확인하세요.";
+    message = "변경 사항을 저장할 수 없습니다. 공유 저장 연결을 확인하세요.";
   } finally {
     setBusy(false);
     presentLayoutChange(message, failed);

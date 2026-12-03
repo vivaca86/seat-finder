@@ -75,9 +75,9 @@ function validSeat(seat, floor, zones) {
   return Number.isFinite(seat.x) && Number.isFinite(seat.y);
 }
 
-function allSeatSpots({ customSpots, removedSpotIds } = state) {
+function allSeatSpots({ customSpots, removedSpotIds } = state, floor = state.floor) {
   const removed = new Set(removedSpotIds);
-  return [...floors.get(state.floor).spots.filter(spot => !removed.has(spot.id)), ...customSpots];
+  return [...floors.get(floor).spots.filter(spot => !removed.has(spot.id)), ...customSpots];
 }
 
 function claimedSpotId(seat, points) {
@@ -91,15 +91,12 @@ function storageKeys(floor = state.floor) {
   return { seats: `${base}.v1`, spots: `${base}.custom-spots.v1`, layout: `${base}.layout.v2` };
 }
 
-function readSeatData(floor = state.floor) {
-  const keys = storageKeys(floor);
+function emptySeatData() {
+  return { seats: [], customSpots: [], removedSpotIds: [], objects: null };
+}
+
+function validateSeatData(layout, floor) {
   const { zones } = floors.get(floor);
-  const raw = localStorage.getItem(keys.layout);
-  const layout = raw === null ? {
-    seats: JSON.parse(localStorage.getItem(keys.seats) ?? "[]"),
-    customSpots: JSON.parse(localStorage.getItem(keys.spots) ?? "[]"),
-    removedSpotIds: []
-  } : JSON.parse(raw);
   const { seats, customSpots, removedSpotIds, objects = null } = layout;
   if (!Array.isArray(seats) || !seats.every(seat => validSeat(seat, floor, zones)) ||
       !Array.isArray(removedSpotIds) || !removedSpotIds.every(id => typeof id === "string") ||
@@ -113,29 +110,49 @@ function readSeatData(floor = state.floor) {
   return { seats, customSpots, removedSpotIds, objects };
 }
 
+function readLocalSeatData(floor) {
+  const keys = storageKeys(floor);
+  const raw = localStorage.getItem(keys.layout);
+  return validateSeatData(raw === null ? {
+    seats: JSON.parse(localStorage.getItem(keys.seats) ?? "[]"),
+    customSpots: JSON.parse(localStorage.getItem(keys.spots) ?? "[]"),
+    removedSpotIds: []
+  } : JSON.parse(raw), floor);
+}
+
+function readSeatData(floor = state.floor) {
+  if (!seatSync.user) return readLocalSeatData(floor);
+  const record = seatSync.records.get(floor);
+  return record ? validateSeatData(JSON.parse(record.layout), floor) : emptySeatData();
+}
+
 function refreshSeatData() {
   try {
     Object.assign(state, readSeatData());
     showMessage(ui.storageMessage, "");
   } catch {
-    showMessage(ui.storageMessage, "좌석 정보를 읽을 수 없습니다. 브라우저의 저장 공간을 확인하세요.");
+    showMessage(ui.storageMessage, "저장된 좌석 정보를 읽을 수 없습니다.", "error");
   }
 }
 
-function updateSeatData(update) {
+async function updateSeatData(update) {
   const floor = state.floor;
-  const keys = storageKeys(floor);
-  const commit = () => {
-    const layout = readSeatData(floor);
+  const user = seatSync.user;
+  if (!user) return { error: "로그인한 뒤 좌석 정보를 저장할 수 있습니다." };
+  if (seatSync.status !== "ready") return { error: "공유 저장에 연결되면 다시 저장하세요." };
+  const result = await seatSync.store.updateCloudFloor(user.uid, floor, saved => {
+    const layout = saved ? validateSeatData(saved, floor) : emptySeatData();
     const result = update(layout) ?? {};
     if (result.error) return result;
     layout.seats.sort((a, b) => codeOrder.compare(a.code, b.code));
-    localStorage.setItem(keys.layout, JSON.stringify(layout));
-    Object.assign(state, layout);
-    showMessage(ui.storageMessage, "");
-    return result;
-  };
-  return navigator.locks ? navigator.locks.request(keys.seats, commit) : commit();
+    return { ...result, layout };
+  });
+  if (seatSync.user?.uid !== user.uid) return { error: "로그인 계정이 변경되었습니다." };
+  if (!result.error) {
+    acceptSharedFloor(floor, result.record);
+    if (state.floor === floor) refreshSeatData();
+  }
+  return result;
 }
 
 function element(tag, className, content) {
@@ -280,7 +297,9 @@ function renderFind() {
     if (matches.length) {
       ui.result.replaceChildren(element("p", "list-summary", `검색 결과 ${matches.length}석`), seatList(matches, locateSeat));
     } else {
-      ui.result.replaceChildren(element("p", "empty-copy", "일치하는 좌석이 없습니다."));
+      const message = seatSync.status === "ready" || (seatSync.user && seatSync.records.has(state.floor)) ?
+        "일치하는 좌석이 없습니다." : syncSearchMessage();
+      ui.result.replaceChildren(element("p", "empty-copy", message));
     }
   } else {
     ui.result.replaceChildren();
@@ -516,8 +535,15 @@ function setBusy(value) {
   const point = state.spotEdit?.point;
   ui.saveSpot.disabled = value || !point || (state.spotEdit.mode === "remove" && !resolveSpotRemoval(point));
   ui.cancelSpot.disabled = value;
+  if (!value && seatSync.returnToFind) {
+    seatSync.returnToFind = false;
+    changeMode("find");
+    renderSeatSync();
+    return;
+  }
   renderFloorPicker();
   renderLayoutEditor();
+  renderSeatSync();
 }
 
 function removableSpot(draft) {
@@ -638,14 +664,18 @@ ui.saveSpot.addEventListener("click", async () => {
       finishSpotEdit(removing ? "선택한 좌석을 삭제했습니다." : "좌석 점을 추가했습니다.");
     }
   } catch {
-    showMessage(ui.spotMessage, "좌석 점을 반영할 수 없습니다. 브라우저의 저장 공간을 확인하세요.", "error");
+    showMessage(ui.spotMessage, "좌석 점을 반영할 수 없습니다. 공유 저장 연결을 확인하세요.", "error");
   } finally {
     setBusy(false);
     if (!state.spotEdit) spotEditButton(mode).focus({ preventScroll: true });
   }
 });
 
-ui.mode.addEventListener("click", () => changeMode(state.mode === "find" ? "register" : "find"));
+ui.mode.addEventListener("click", () => {
+  if (state.mode === "register") changeMode("find");
+  else if (seatSync.status === "ready") changeMode("register");
+  else openSeatSync(true);
+});
 ui.floorToggle.addEventListener("click", () => setFloorMenu(ui.floorList.hidden));
 ui.floorPicker.addEventListener("keydown", event => {
   if (event.key === "Escape" && !ui.floorList.hidden) {
@@ -788,7 +818,7 @@ ui.registerForm.addEventListener("submit", async event => {
       closeDraft(`${code} 좌석을 ${draft.id ? "수정" : "등록"}했습니다.`);
     }
   } catch {
-    showMessage(ui.registerMessage, "좌석을 저장할 수 없습니다. 브라우저의 저장 공간을 확인하세요.", "error");
+    showMessage(ui.registerMessage, "좌석을 저장할 수 없습니다. 공유 저장 연결을 확인하세요.", "error");
   } finally {
     setBusy(false);
   }
@@ -828,7 +858,7 @@ ui.deleteSeat.addEventListener("click", async () => {
     if (result.error) showMessage(ui.registerMessage, result.error, "error");
     else closeDraft(id ? "등록 번호를 삭제했습니다." : "추가한 좌석 점을 삭제했습니다.");
   } catch {
-    showMessage(ui.registerMessage, "삭제할 수 없습니다. 브라우저의 저장 공간을 확인하세요.", "error");
+    showMessage(ui.registerMessage, "삭제할 수 없습니다. 공유 저장 연결을 확인하세요.", "error");
   } finally {
     setBusy(false);
   }
@@ -838,8 +868,7 @@ ui.zoomIn.addEventListener("click", () => mapView.zoomAt(1.4));
 ui.zoomOut.addEventListener("click", () => mapView.zoomAt(1 / 1.4));
 ui.reset.addEventListener("click", () => mapView.fit());
 
-window.addEventListener("storage", event => {
-  if (event.key !== null && !Object.values(storageKeys()).includes(event.key)) return;
+function renderUpdatedSeatData() {
   refreshSeatData();
   if (state.spotEdit?.mode === "remove" && !resolveSpotRemoval(state.spotEdit.point)) state.spotEdit.point = null;
   const edit = state.layoutEdit;
@@ -850,10 +879,25 @@ window.addEventListener("storage", event => {
       showMessage(layoutUI.message, "");
     }
   }
+  if (!state.busy && state.mode === "find" && ui.search.value) {
+    const query = codeKey(ui.search.value);
+    const exact = state.seats.find(seat => codeKey(seat.code) === query);
+    if (exact) {
+      state.query = query;
+      locateSeat(exact, false);
+    } else if (state.selectedId) {
+      presentQuery(query);
+    }
+  }
   renderFind();
   renderRegister();
   renderRegistered();
   renderPins();
+}
+
+window.addEventListener("storage", event => {
+  if (seatSync.user || (event.key !== null && !Object.values(storageKeys()).includes(event.key))) return;
+  renderUpdatedSeatData();
 });
 
 refreshSeatData();
@@ -863,3 +907,4 @@ renderFind();
 renderRegister();
 renderRegistered();
 renderPins();
+startSeatSync();
