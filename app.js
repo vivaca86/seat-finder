@@ -386,8 +386,7 @@ function renderPins() {
     }
   }
   mapView.setSeatLayout(points, targets, !editing);
-  const { selection, preview: partPreview } = layoutPainting();
-  mapView.setFloorParts(activeFloorParts(), selection, partPreview);
+  renderLayoutDrawing();
   const preview = state.spotEdit?.point;
   const label = removing ? "삭제 위치" : "추가 위치";
   const markerDraft = preview ? { ...preview, removal: removing, label: `${preview.zone} ${label}` } : pointDraft;

@@ -1,7 +1,8 @@
 const layoutUI = Object.fromEntries([
   "toggle", "toolbar", "add-tools", "kind", "add", "region", "selection", "selection-label", "move", "clear",
   "edit-size", "remove", "step", "step-label", "apply", "cancel", "properties", "width", "height",
-  "angle", "shape", "shape-field", "label", "label-field", "save-size", "cancel-size", "message"
+  "rotate-left", "rotate-right", "rotate-handle", "shape", "shape-field", "label", "label-field",
+  "save-size", "cancel-size", "message"
 ].map(key => [key, document.getElementById(`layout-${key}`)]));
 
 function activeFloorParts(layout = state) {
@@ -66,12 +67,43 @@ function layoutPlacement(edit, point, selection) {
   return selection.map(item => ({ ...item, object: { ...item.object, x: item.object.x + dx, y: item.object.y + dy } }));
 }
 
+function displayLayoutDimension(value) {
+  return Math.max(.1, value).toFixed(1);
+}
+
+function layoutPropertyChanges(draft) {
+  const { original, rotation } = draft;
+  const changes = {};
+  for (const key of ["width", "height"]) {
+    const input = layoutUI[key];
+    if (input.validity.valid && input.value !== displayLayoutDimension(original[key])) changes[key] = input.valueAsNumber;
+  }
+  if (rotation !== original.rotation) changes.rotation = rotation;
+  if (!layoutUI["shape-field"].hidden && layoutUI.shape.value !== (original.shape ?? "")) {
+    changes.shape = layoutUI.shape.value;
+  }
+  const label = layoutUI.label.value.trim();
+  if (!layoutUI["label-field"].hidden && label !== (original.label ?? "").trim()) changes.label = label;
+  return changes;
+}
+
 function layoutPainting() {
   const edit = state.layoutEdit;
   const items = selectedLayoutItems();
+  const parts = activeFloorParts();
+  if (edit?.properties && items.length === 1) {
+    const part = { ...items[0].object, ...layoutPropertyChanges(edit.properties) };
+    const rotationPart = !state.busy && seatSync.canEdit ? part : null;
+    return { parts: parts.map(object => object.id === part.id ? part : object), selection: [part], rotationPart };
+  }
   const selection = items.map(item => item.object);
-  if (!edit?.point) return { selection };
-  return { selection, preview: layoutPlacement(edit, edit.point, items).map(item => item.object) };
+  if (!edit?.point) return { parts, selection };
+  return { parts, selection, preview: layoutPlacement(edit, edit.point, items).map(item => item.object) };
+}
+
+function renderLayoutDrawing() {
+  const { parts, selection, preview, rotationPart } = layoutPainting();
+  mapView.setFloorParts(parts, selection, preview, rotationPart);
 }
 
 function renderLayoutEditor() {
@@ -112,7 +144,7 @@ function renderLayoutEditor() {
 
   layoutUI.move.disabled = state.busy || !selection.length;
   layoutUI.remove.disabled = state.busy || !selection.length;
-  for (const key of ["kind", "add", "region", "edit-size", "clear", "cancel", "width", "height", "angle",
+  for (const key of ["kind", "add", "region", "edit-size", "clear", "cancel", "width", "height", "rotate-left", "rotate-right",
     "shape", "label", "save-size", "cancel-size"]) {
     layoutUI[key].disabled = state.busy;
   }
@@ -222,10 +254,12 @@ function cancelLayoutAction() {
 function openLayoutProperties() {
   const selection = selectedLayoutItems();
   const object = selection.length === 1 ? selection[0].object : null;
-  if (!object || object.kind === "seat" || state.busy) return;
-  layoutUI.width.value = object.width.toFixed(1);
-  layoutUI.height.value = object.height.toFixed(1);
-  layoutUI.angle.value = object.rotation.toFixed(1);
+  if (!object || object.kind === "seat" || state.busy || state.layoutEdit.properties) return;
+  for (const key of ["width", "height"]) {
+    const input = layoutUI[key];
+    input.value = displayLayoutDimension(object[key]);
+    input.min = String(Math.min(2, input.valueAsNumber));
+  }
   const shapeOptions = {
     room: [["", "사각형"], ["oval", "타원"], ["south", "아래쪽 곡선"]],
     opening: [["", "사각형"], ["oval", "타원"], ["east", "오른쪽 곡선"], ["south", "아래쪽 곡선"]],
@@ -237,9 +271,65 @@ function openLayoutProperties() {
   layoutUI.shape.value = object.shape ?? "";
   layoutUI["label-field"].hidden = !floorKinds[object.kind].canLabel && object.label === undefined;
   layoutUI.label.value = object.label ?? "";
-  state.layoutEdit.properties = true;
+  state.layoutEdit.properties = { original: object, rotation: object.rotation };
   presentLayoutChange();
-  layoutUI.width.focus({ preventScroll: true });
+  layoutUI["rotate-left"].focus({ preventScroll: true });
+}
+
+function setLayoutRotation(rotation) {
+  const draft = state.layoutEdit?.properties;
+  if (!draft || state.busy || !seatSync.canEdit) return;
+  const angle = (rotation % 360 + 540) % 360 - 180;
+  draft.rotation = Math.round(angle * 10) / 10;
+  renderLayoutDrawing();
+}
+
+function rotationBearing(event, object) {
+  const point = mapView.screenPoint(event);
+  const center = mapView.toScreen(mapView.plan.fromBoard(object));
+  const x = point.x - center.x, y = point.y - center.y;
+  return Math.hypot(x, y) < 12 ? null : Math.atan2(y, x) * 180 / Math.PI;
+}
+
+function bindLayoutRotation() {
+  const handle = layoutUI["rotate-handle"];
+  let drag;
+  handle.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || drag || state.busy || !seatSync.canEdit) return;
+    const draft = state.layoutEdit?.properties;
+    if (!draft) return;
+    const bearing = rotationBearing(event, mapView.rotationPart ?? draft.original);
+    if (bearing === null) return;
+    drag = { pointerId: event.pointerId, draft, start: draft.rotation, offset: draft.rotation - bearing };
+    handle.setPointerCapture(event.pointerId);
+  });
+  const move = event => {
+    if (!drag || event.pointerId !== drag.pointerId || state.layoutEdit?.properties !== drag.draft) return;
+    const bearing = rotationBearing(event, mapView.rotationPart ?? drag.draft.original);
+    if (bearing !== null) setLayoutRotation(bearing + drag.offset);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", event => {
+    if (event.pointerId !== drag?.pointerId) return;
+    move(event);
+    drag = null;
+  });
+  const cancel = event => {
+    if (event.pointerId !== drag?.pointerId) return;
+    if (state.layoutEdit?.properties === drag.draft) {
+      drag.draft.rotation = drag.start;
+      renderLayoutDrawing();
+    }
+    drag = null;
+  };
+  handle.addEventListener("pointercancel", cancel);
+  handle.addEventListener("lostpointercapture", cancel);
+  for (const [key, step] of [["rotate-left", -5], ["rotate-right", 5]]) {
+    layoutUI[key].addEventListener("click", () => {
+      const draft = state.layoutEdit?.properties;
+      if (draft) setLayoutRotation(draft.rotation + step);
+    });
+  }
 }
 
 function storeLayoutSeat(layout, point, selectedSeats) {
@@ -301,7 +391,7 @@ function updateLayoutObjects(layout, edit, action, properties) {
     if (parts.size) layout.objects = activeFloorParts(layout).filter(object => !parts.has(object.id));
     return { selected: [] };
   }
-  if (selected.length !== 1 || selected[0].seats) return { error: "크기를 바꿀 요소를 하나 선택하세요." };
+  if (selected.length !== 1 || selected[0].seats) return { error: "편집할 요소를 하나 선택하세요." };
   const [{ ref }] = selected;
   layout.objects = activeFloorParts(layout).map(object => object.id === ref.id ? { ...object, ...properties } : object);
   return { selected: edit.selected };
@@ -313,6 +403,7 @@ async function saveLayoutChange(action, properties) {
   if ((action === "move" || action === "add") && !edit.point) return;
   const pending = { ...edit };
   setBusy(true);
+  if (edit.properties) renderLayoutDrawing();
   let message;
   let failed = false;
   try {
@@ -366,15 +457,17 @@ function bindLayoutEditor() {
   layoutUI.cancel.addEventListener("click", cancelLayoutAction);
   layoutUI["cancel-size"].addEventListener("click", cancelLayoutAction);
   layoutUI["edit-size"].addEventListener("click", openLayoutProperties);
+  bindLayoutRotation();
+  layoutUI.properties.addEventListener("input", renderLayoutDrawing);
   layoutUI.properties.addEventListener("submit", event => {
     event.preventDefault();
-    const properties = {
-      width: layoutUI.width.valueAsNumber,
-      height: layoutUI.height.valueAsNumber,
-      rotation: layoutUI.angle.valueAsNumber
-    };
-    if (!layoutUI["shape-field"].hidden) properties.shape = layoutUI.shape.value;
-    if (!layoutUI["label-field"].hidden) properties.label = layoutUI.label.value.trim();
+    const draft = state.layoutEdit?.properties;
+    if (!draft) return;
+    const properties = layoutPropertyChanges(draft);
+    if (!Object.keys(properties).length) {
+      cancelLayoutAction();
+      return;
+    }
     saveLayoutChange("resize", properties);
   });
 }

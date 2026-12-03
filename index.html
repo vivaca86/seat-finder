@@ -7,17 +7,17 @@
   <meta name="description" content="층별 도면에서 좌석 번호로 위치를 찾고 좌석을 등록합니다.">
   <title>자리 찾기</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=common-list">
+  <link rel="stylesheet" href="styles.css?v=rotate">
   <script defer src="floor-objects.js"></script>
   <script defer src="floor-layouts.js?v=aligned-worktops"></script>
   <script defer src="floor-plan.js"></script>
   <script defer src="seat-spots.js"></script>
   <script defer src="assets/floor-chairs.js"></script>
   <script defer src="assets/floor-worktops.js"></script>
-  <script defer src="map-view.js"></script>
-  <script defer src="layout-editor.js?v=editor-connect"></script>
+  <script defer src="map-view.js?v=rotate"></script>
+  <script defer src="layout-editor.js?v=rotate"></script>
   <script defer src="seat-sync.js?v=editor-password"></script>
-  <script defer src="app.js?v=editor-password"></script>
+  <script defer src="app.js?v=rotate"></script>
 </head>
 <body data-mode="find">
   <header class="site-header">
@@ -111,14 +111,17 @@
           <div class="layout-row" id="layout-selection" hidden>
             <strong id="layout-selection-label" aria-live="polite"></strong>
             <button type="button" class="button button-outline map-action" id="layout-move">이동</button>
-            <button type="button" class="button button-outline map-action" id="layout-edit-size" aria-controls="layout-properties">크기·각도</button>
+            <button type="button" class="button button-outline map-action" id="layout-edit-size" aria-controls="layout-properties">크기·회전</button>
             <button type="button" class="button button-outline map-action layout-delete" id="layout-remove">삭제</button>
             <button type="button" class="text-button selection-clear" id="layout-clear">선택 해제</button>
           </div>
           <form id="layout-properties" class="layout-row layout-properties" hidden>
             <label>가로<input id="layout-width" type="number" inputmode="decimal" min="2" max="620" step="0.1" required></label>
             <label>세로<input id="layout-height" type="number" inputmode="decimal" min="2" max="620" step="0.1" required></label>
-            <label>각도<input id="layout-angle" type="number" inputmode="decimal" min="-360" max="360" step="0.1" required></label>
+            <div class="layout-rotation-controls" role="group" aria-label="회전">
+              <button type="button" class="button button-outline map-action" id="layout-rotate-left" aria-label="왼쪽으로 회전" title="왼쪽으로 회전"><span aria-hidden="true">↶</span></button>
+              <button type="button" class="button button-outline map-action" id="layout-rotate-right" aria-label="오른쪽으로 회전" title="오른쪽으로 회전"><span aria-hidden="true">↷</span></button>
+            </div>
             <label id="layout-shape-field" hidden>형태<select id="layout-shape"></select></label>
             <label id="layout-label-field" hidden>이름<input id="layout-label" type="text" maxlength="30"></label>
             <button type="submit" class="button button-primary map-action" id="layout-save-size">적용</button>
@@ -138,6 +141,7 @@
             <span class="map-area-label" id="map-area-label" hidden></span>
           </div>
           <div class="marker-layer" id="marker-layer" aria-label="등록 좌석 위치"></div>
+          <span class="map-rotation-handle" id="layout-rotate-handle" title="드래그해서 회전" aria-hidden="true" hidden>↻</span>
           <div class="map-crosshair" aria-hidden="true"></div>
           <div class="map-message" id="spot-message" role="status" hidden></div>
           <div class="map-tools" role="group" aria-label="지도 조작">

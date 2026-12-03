@@ -192,6 +192,8 @@ input[aria-invalid="true"] { border-color: #ad5146; }
 .layout-properties input { display: block; width: 5.4rem; height: 35px; padding-inline: 7px; }
 .layout-properties select { display: block; }
 .layout-properties #layout-label { width: 9rem; }
+.layout-rotation-controls { display: flex; gap: 4px; }
+.layout-rotation-controls .button { min-width: 37px; padding-inline: 7px; font-size: 1.1625rem; }
 body.is-layout-editing .workspace { display: block; }
 .is-layout-editing .map-footer { display: none; }
 .map-stage {
@@ -214,6 +216,25 @@ body.is-layout-editing .map-stage canvas.is-panning { cursor: grabbing; }
 .map-stage canvas:focus-visible { outline-offset: -3px; }
 .marker-layer.is-selecting-region .map-marker { pointer-events: none; }
 .map-label-layer, .marker-layer { position: absolute; inset: 0; pointer-events: none; }
+.map-rotation-handle {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+  background: #fff;
+  box-shadow: 0 2px 5px #163c3433;
+  font: 700 23px/1 "Segoe UI", sans-serif;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.map-rotation-handle:active { cursor: grabbing; }
 .map-area-label { position: absolute; z-index: 1; transform: translate(-50%, -50%); padding: 5px 9px; border: 1px solid #fff; border-radius: 7px; background: var(--accent); color: #fff; font-size: .875rem; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 6px #17483e2e; }
 .map-tools { position: absolute; z-index: 3; right: 14px; bottom: 14px; display: grid; padding: 3px; border: 1px solid #d5e4e0; border-radius: 10px; background: #fff; box-shadow: 0 3px 8px #1a3a3217; }
 .icon-button { display: grid; place-items: center; border: 0; border-radius: 6px; padding: 0; width: 33px; height: 33px; background: transparent; color: #31554d; }
@@ -288,6 +309,7 @@ body.is-placing-spot .map-marker { pointer-events: none; }
 @media (max-width: 500px) {
   .map-header { flex-wrap: wrap; }
   .map-header-actions { justify-content: flex-start; }
+  .layout-properties input { width: 4.1rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

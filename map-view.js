@@ -3,6 +3,7 @@ class MapView {
     this.canvas = stage.querySelector("canvas");
     this.ctx = this.canvas.getContext("2d");
     this.areaLabel = stage.querySelector(".map-area-label");
+    this.rotationHandle = stage.querySelector(".map-rotation-handle");
     this.markerLayer = markerLayer;
     this.markers = new Map();
     this.seatPoints = [];
@@ -55,10 +56,12 @@ class MapView {
     this.requestDraw();
   }
 
-  setFloorParts(parts, selection, preview) {
+  setFloorParts(parts, selection, preview, rotationPart) {
     this.parts = parts;
     this.partSelection = selection;
     this.partPreview = preview;
+    this.rotationPart = rotationPart;
+    if (!rotationPart) this.rotationHandle.hidden = true;
     this.requestDraw();
   }
 
@@ -309,6 +312,35 @@ class MapView {
     ctx.restore();
   }
 
+  drawRotationHandle(ratio) {
+    const { rotationPart, rotationHandle, ctx, width, height } = this;
+    if (!rotationPart) return;
+    const center = this.toScreen(this.plan.fromBoard(rotationPart));
+    rotationHandle.hidden = center.x < 0 || center.x > width || center.y < 0 || center.y > height;
+    if (rotationHandle.hidden) return;
+    const angle = rotationPart.rotation * Math.PI / 180;
+    const reach = Math.max(44, rotationPart.height * this.boardScale / 2 + 23);
+    const inset = rotationHandle.offsetWidth / 2 + 3;
+    const handlePoint = direction => ({
+      x: Math.max(inset, Math.min(width - inset, center.x + Math.sin(angle) * reach * direction)),
+      y: Math.max(inset, Math.min(height - inset, center.y - Math.cos(angle) * reach * direction))
+    });
+    let { x, y } = handlePoint(1);
+    if (Math.hypot(x - center.x, y - center.y) < 26) ({ x, y } = handlePoint(-1));
+    rotationHandle.style.left = `${x}px`;
+    rotationHandle.style.top = `${y}px`;
+
+    ctx.save();
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.beginPath();
+    ctx.strokeStyle = planInk.edit;
+    ctx.lineWidth = 1.5;
+    ctx.moveTo(center.x, center.y);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   position(node, point, forceHidden = false) {
     const { x, y } = this.toScreen(point);
     node.hidden = forceHidden || x < 0 || y < 0 || x > this.width || y > this.height;
@@ -346,6 +378,7 @@ class MapView {
     this.drawSeatTargets();
     ctx.restore();
     this.drawSelectionRegion(ratio);
+    this.drawRotationHandle(ratio);
     this.areaLabel.hidden = !this.landmarkArea;
     if (this.landmarkArea) {
       const { x, y, width } = this.landmarkArea.bounds;
