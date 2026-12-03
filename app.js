@@ -96,7 +96,7 @@ function emptySeatData() {
 }
 
 function validateSeatData(layout, floor) {
-  const { zones } = floors.get(floor);
+  const { plan, zones } = floors.get(floor);
   const { seats, customSpots, removedSpotIds, objects = null } = layout;
   if (!Array.isArray(seats) || !seats.every(seat => validSeat(seat, floor, zones)) ||
       !Array.isArray(removedSpotIds) || !removedSpotIds.every(id => typeof id === "string") ||
@@ -107,7 +107,8 @@ function validateSeatData(layout, floor) {
     throw new Error("Invalid saved seat layout");
   }
   seats.sort((a, b) => codeOrder.compare(a.code, b.code));
-  return { seats, customSpots, removedSpotIds, objects };
+  const furniture = objects && plan.upgradeWorktops ? plan.upgradeWorktops(objects) : objects;
+  return { seats, customSpots, removedSpotIds, objects: furniture };
 }
 
 function readLocalSeatData(floor) {

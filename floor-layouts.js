@@ -1,4 +1,4 @@
-// Each run follows connected worktops in the reference. The segments are separate objects.
+// These older runs identify worktop objects in saved copies of the original floor plans.
 const westUpperDesks = [
   [[25, 107], [43, 96], [63, 108], [84, 96], [99, 107]],
   [[63, 108], [63, 137], [40, 150], [27, 142]],
@@ -66,7 +66,7 @@ function shiftRuns(paths, dx = 0, dy = 0, scaleX = 1, scaleY = 1) {
 }
 
 function worktops(parts, paths) {
-  parts.runs("desk", paths, 10.5);
+  parts.runs("desk", paths, 10.5, { originalWorktop: true });
 }
 
 function roundTableLayout(parts, x, y, diameter, chairs) {
@@ -427,6 +427,55 @@ function ninthFloor(parts) {
     [25, 420], [175, 418], [347, 420], [347, 592], [493, 418]]);
 }
 
+function worktopGroupDistance(x, y, [left, top, right, bottom]) {
+  return Math.max(0, left - x, x - right) ** 2 + Math.max(0, top - y, y - bottom) ** 2;
+}
+
+function unchangedWorktop(saved, original) {
+  return saved?.kind === original.kind && Object.keys(saved).length === Object.keys(original).length &&
+    Object.entries(original).every(([key, value]) => typeof value === "number" ?
+      Math.abs(saved[key] - value) < 1e-6 : saved[key] === value);
+}
+
+function upgradeSavedWorktops(objects, groups) {
+  const saved = new Map(objects.map(object => [object.id, object]));
+  // If someone moved or removed a worktop, keep their version of that group.
+  const updates = groups.filter(group => group.original.length &&
+    group.original.every(object => unchangedWorktop(saved.get(object.id), object)) &&
+    group.aligned.every(object => !saved.has(object.id)));
+  if (!updates.length) return objects;
+  for (const group of updates) {
+    for (const object of group.original) saved.delete(object.id);
+    for (const object of group.aligned) saved.set(object.id, object);
+  }
+  return [...saved.values()];
+}
+
+function alignedFloorFurniture(number, original, referenceSize) {
+  const scale = boardSize / referenceSize;
+  const groups = additionalWorktopRuns[number].map(({ bounds, paths }, index) => {
+    const pieces = new FloorParts();
+    const boardPaths = paths.map(path => path.map(([x, y]) => [x * scale, y * scale]));
+    pieces.runs("desk", boardPaths, 9.8);
+    const aligned = pieces.items.map((part, piece) => ({ ...part, id: `worktop-${index + 1}-${piece + 1}` }));
+    return { bounds, original: [], aligned };
+  });
+  const furniture = [];
+  for (const { originalWorktop, ...object } of original) {
+    if (!originalWorktop) {
+      furniture.push(object);
+      continue;
+    }
+    const distance = group => worktopGroupDistance(object.x / scale, object.y / scale, group.bounds);
+    const group = groups.reduce((closest, candidate) => distance(candidate) < distance(closest) ? candidate : closest);
+    group.original.push(object);
+  }
+  return {
+    objects: furniture.concat(groups.flatMap(group => group.aligned)),
+    upgradeWorktops: objects => upgradeSavedWorktops(objects, groups)
+  };
+}
+
 function additionalFloor(number, coordinates) {
   const edge = { 2: 505, 3: 505, 5: 496, 6: 503, 7: 496, 8: 500, 9: 502 }[number];
   const parts = new FloorParts();
@@ -443,7 +492,7 @@ function additionalFloor(number, coordinates) {
   const suggestZone = ({ y }) => zones[y < referenceSize / 2 ? 0 : 1];
   const plan = objectFloor({
     frame: { x: 0, y: 0, width: referenceSize, height: referenceSize },
-    objects: parts.items, suggestZone,
+    ...alignedFloorFurniture(number, parts.items, referenceSize), suggestZone,
     coverageNote: number === "2" ? "원본 하단 일부 미확인" : ""
   });
   const spots = coordinates.map(([x, y]) => ({ id: `${x}:${y}`, x, y, zone: suggestZone({ y }) }));
