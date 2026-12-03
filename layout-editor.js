@@ -459,6 +459,13 @@ function bindLayoutEditor() {
   layoutUI["edit-size"].addEventListener("click", openLayoutProperties);
   bindLayoutRotation();
   layoutUI.properties.addEventListener("input", renderLayoutDrawing);
+  layoutUI["save-size"].addEventListener("pointerup", event => {
+    if (event.pointerType !== "touch" || !event.isPrimary || state.busy) return;
+    const button = layoutUI["save-size"];
+    if (!button.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+    // A tap right after a drag can end without a synthesized click.
+    layoutUI.properties.requestSubmit(button);
+  });
   layoutUI.properties.addEventListener("submit", event => {
     event.preventDefault();
     const draft = state.layoutEdit?.properties;
