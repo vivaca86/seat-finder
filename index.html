@@ -15,8 +15,8 @@
   <script defer src="assets/floor-chairs.js"></script>
   <script defer src="map-view.js"></script>
   <script defer src="layout-editor.js?v=shared-storage"></script>
-  <script defer src="seat-sync.js?v=common-list"></script>
-  <script defer src="app.js?v=common-list"></script>
+  <script defer src="seat-sync.js?v=editor-menu"></script>
+  <script defer src="app.js?v=editor-menu"></script>
 </head>
 <body data-mode="find">
   <header class="site-header">
@@ -32,7 +32,7 @@
       <h1 class="toolbar-title" id="register-page-title" hidden>좌석 등록</h1>
       <div class="header-actions">
         <button type="button" class="header-action" id="sync-open" aria-haspopup="dialog" hidden>데이터 이전</button>
-        <button type="button" class="header-action" id="switch-mode" aria-label="좌석 등록" title="좌석 등록" hidden>
+        <button type="button" class="header-action" id="switch-mode" aria-label="좌석 편집" title="좌석 편집" aria-haspopup="dialog">
           <span class="icon icon-menu" aria-hidden="true"></span><span id="switch-mode-label" hidden>자리 찾기</span>
         </button>
       </div>
@@ -156,6 +156,21 @@
     </div>
     <p class="app-notice" id="storage-message" role="alert" hidden></p>
   </main>
+  <dialog class="sync-dialog" id="editor-dialog" aria-labelledby="editor-title">
+    <div class="sync-heading">
+      <h2 id="editor-title">좌석 편집</h2>
+      <button type="button" class="icon-button" id="editor-close" aria-label="닫기"><span class="icon icon-close" aria-hidden="true"></span></button>
+    </div>
+    <p class="field-message" id="editor-connection" role="status" hidden></p>
+    <form id="editor-form" hidden>
+      <label for="editor-link">편집 링크</label>
+      <input id="editor-link" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-describedby="editor-message" required autofocus>
+      <p class="field-message" id="editor-message" role="status" hidden></p>
+      <div class="form-actions">
+        <button type="submit" class="button button-primary" id="editor-submit">편집 열기</button>
+      </div>
+    </form>
+  </dialog>
   <dialog class="sync-dialog" id="sync-dialog" aria-labelledby="sync-title">
     <div class="sync-heading">
       <h2 id="sync-title">데이터 이전</h2>

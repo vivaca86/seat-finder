@@ -414,7 +414,7 @@ function changeMode(mode) {
   state.selectedId = null;
   state.query = "";
   document.body.dataset.mode = mode;
-  const actionLabel = registering ? "자리 찾기" : "좌석 등록";
+  const actionLabel = registering ? "자리 찾기" : "좌석 편집";
   ui.mode.setAttribute("aria-label", actionLabel);
   ui.mode.title = actionLabel;
   ui.modeLabel.hidden = !registering;
@@ -434,6 +434,7 @@ function changeMode(mode) {
   renderRegister();
   renderRegistered();
   renderPins();
+  renderSeatSync();
   if (registering) mapView.fit();
   (registering ? ui.canvas : ui.search).focus({ preventScroll: true });
 }
@@ -541,7 +542,6 @@ function setBusy(value) {
   if (!value && seatSync.returnToFind) {
     seatSync.returnToFind = false;
     changeMode("find");
-    renderSeatSync();
     return;
   }
   renderFloorPicker();
@@ -676,8 +676,7 @@ ui.saveSpot.addEventListener("click", async () => {
 
 ui.mode.addEventListener("click", () => {
   if (state.mode === "register") changeMode("find");
-  else if (seatSync.canEdit && seatSync.status === "ready") changeMode("register");
-  else showMessage(ui.storageMessage, syncSearchMessage(), "error");
+  else requestSeatEditor();
 });
 ui.floorToggle.addEventListener("click", () => setFloorMenu(ui.floorList.hidden));
 ui.floorPicker.addEventListener("keydown", event => {

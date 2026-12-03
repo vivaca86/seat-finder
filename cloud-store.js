@@ -30,7 +30,7 @@ export function watchEditor(notify) {
   return onAuthStateChanged(auth, user => {
     stop?.();
     stop = null;
-    notify(false);
+    notify(user ? null : false);
     if (!user) {
       return;
     }
