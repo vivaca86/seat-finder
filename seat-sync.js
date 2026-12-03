@@ -1,17 +1,14 @@
 const syncUI = Object.fromEntries([
-  "open", "dialog", "close", "auth", "email", "password", "login", "create", "reset", "connected",
-  "user", "import-panel", "import-summary", "import", "logout", "connection", "message"
+  "open", "dialog", "close", "import-panel", "import-summary", "import", "connection", "message"
 ].map(name => [name, document.getElementById(`sync-${name}`)]));
 
 const seatSync = {
-  store: null, user: null, status: "starting", records: new Map(),
-  legacy: null, unreadable: [], busy: false, resumeRegistration: false, closeAfterLogin: false
+  store: null, canEdit: false, status: "starting", records: new Map(),
+  legacy: null, unavailableSources: [], busy: false, enterEditor: false, editorMessage: ""
 };
 
 function syncSearchMessage() {
-  if (seatSync.status === "starting" || seatSync.status === "connecting") return "공유 좌석 정보를 불러오는 중입니다.";
-  if (seatSync.status === "unavailable" || seatSync.status === "offline") return "공유 저장에 연결할 수 없습니다.";
-  return "공유 좌석을 검색하려면 로그인하세요.";
+  return seatSync.status === "starting" ? "공유 좌석 정보를 불러오는 중입니다." : "공유 저장에 연결할 수 없습니다.";
 }
 
 function acceptSharedFloor(floor, record) {
@@ -24,81 +21,108 @@ function seatDataToImport() {
   return (seatSync.legacy ?? []).filter(({ floor, importId }) => !seatSync.records.get(floor)?.imports?.includes(importId));
 }
 
+function hasSavedLayout(layout) {
+  return Boolean(layout.seats.length || layout.customSpots.length || layout.removedSpotIds.length || layout.objects !== null);
+}
+
+async function layoutReceipt(layout) {
+  const bytes = new TextEncoder().encode(JSON.stringify(layout));
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, "0")).join("");
+}
+
 async function scanLegacySeatData() {
+  const scan = {};
+  seatSync.scan = scan;
+  seatSync.legacy = null;
+  seatSync.unavailableSources = [];
+  renderSeatSync();
   const legacy = [];
-  const unreadable = [];
+  const unavailable = [];
+  const oldRecords = await seatSync.store.readPreviousLayouts().catch(() => {
+    unavailable.push("이전 공유 자료");
+    return new Map();
+  });
   for (const floor of [...floors.keys()].sort(codeOrder.compare)) {
+    const record = oldRecords.get(floor);
+    try {
+      if (record) {
+        const layout = validateSeatData(JSON.parse(record.layout), floor);
+        if (hasSavedLayout(layout)) {
+          const importId = await layoutReceipt(layout);
+          legacy.push({ floor, layout, importId, previousImports: record.imports, label: "이전 공유 자료" });
+        }
+      }
+    } catch {
+      unavailable.push(`${floor}층 이전 공유 자료`);
+    }
     try {
       const layout = readLocalSeatData(floor);
-      if (!layout.seats.length && !layout.customSpots.length && !layout.removedSpotIds.length && layout.objects === null) continue;
-      const bytes = new TextEncoder().encode(JSON.stringify(layout));
-      const hash = await crypto.subtle.digest("SHA-256", bytes);
-      const importId = Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, "0")).join("");
-      legacy.push({ floor, layout, importId });
+      if (hasSavedLayout(layout)) {
+        const importId = await layoutReceipt(layout);
+        if (!record?.imports?.includes(importId)) legacy.push({ floor, layout, importId, label: "이 브라우저" });
+      }
     } catch {
-      unreadable.push(floor);
+      unavailable.push(`${floor}층 브라우저 자료`);
     }
   }
+  if (seatSync.scan !== scan) return;
   seatSync.legacy = legacy;
-  seatSync.unreadable = unreadable;
+  seatSync.unavailableSources = unavailable;
   renderSeatSync();
-  finishSeatLogin();
 }
 
 function renderSeatSync() {
-  const { user, status, busy, unreadable } = seatSync;
+  const { canEdit, status, busy, legacy, unavailableSources } = seatSync;
   const pending = seatDataToImport();
-  syncUI.open.textContent = user ? "계정" : "로그인";
-  syncUI.auth.hidden = Boolean(user);
-  syncUI.connected.hidden = !user;
-  syncUI.user.textContent = user?.email ?? "";
-  syncUI["import-panel"].hidden = !user || !pending.length;
-  syncUI["import-summary"].textContent = pending.map(({ floor, layout }) =>
-    layout.seats.length ? `${floor}층 ${layout.seats.length}석` : `${floor}층 편집 도면`).join(", ");
-  const authLocked = !seatSync.store || busy || status === "starting";
-  for (const key of ["login", "create", "reset", "email", "password"]) syncUI[key].disabled = authLocked;
+  syncUI.open.hidden = !canEdit;
+  ui.mode.hidden = !canEdit && state.mode === "find";
+  syncUI["import-panel"].hidden = !canEdit || !pending.length;
+  syncUI["import-summary"].textContent = pending.map(({ floor, layout, label }) =>
+    `${floor}층 ${layout.seats.length ? `${layout.seats.length}석` : "편집 도면"} · ${label}`).join(", ");
   syncUI.import.disabled = busy || state.busy || status !== "ready";
-  syncUI.logout.disabled = busy || state.busy;
 
   let connection = "";
-  if (status === "starting" || status === "connecting") connection = "공유 저장에 연결하는 중입니다.";
-  if (status === "unavailable" || status === "offline") connection = "공유 저장 연결을 확인하세요.";
-  if (!connection && unreadable.length) {
-    connection = `이 브라우저의 ${unreadable.map(floor => `${floor}층`).join(", ")} 저장 자료를 읽을 수 없습니다.`;
-  }
+  if (!legacy) connection = "이전할 자료를 확인하는 중입니다.";
+  else if (unavailableSources.length) connection = `${unavailableSources.join(", ")}를 읽을 수 없습니다.`;
+  else if (!pending.length && syncUI.message.hidden) connection = "이전할 좌석 또는 도면 자료가 없습니다.";
+  else if (status !== "ready") connection = syncSearchMessage();
   showMessage(syncUI.connection, connection);
 }
 
-function openSeatSync(resumeRegistration = false) {
-  seatSync.resumeRegistration = resumeRegistration;
-  seatSync.closeAfterLogin = false;
+function openSeatSync() {
+  if (!seatSync.canEdit || syncUI.dialog.open) return;
   showMessage(syncUI.message, "");
-  renderSeatSync();
-  if (!syncUI.dialog.open) syncUI.dialog.showModal();
+  syncUI.dialog.showModal();
+  void scanLegacySeatData();
 }
 
-function finishSeatLogin() {
-  if (!seatSync.closeAfterLogin || seatSync.status !== "ready" || seatSync.busy || !seatSync.legacy) return;
-  seatSync.closeAfterLogin = false;
-  if (!seatDataToImport().length && !seatSync.unreadable.length && syncUI.dialog.open) syncUI.dialog.close();
+function openRequestedEditor() {
+  if (!seatSync.enterEditor || !seatSync.canEdit || seatSync.status !== "ready") return;
+  seatSync.enterEditor = false;
+  changeMode("register");
 }
 
-function receiveSeatSync(next) {
-  const changed = seatSync.user?.uid !== next.user?.uid;
-  if (!changed) {
-    for (const [floor, record] of next.records) {
-      const current = seatSync.records.get(floor);
-      if (current && current.revision > record.revision) next.records.set(floor, current);
-    }
+function receiveSeatSync({ status, records }) {
+  for (const [floor, record] of records) {
+    const current = seatSync.records.get(floor);
+    if (current && current.revision > record.revision) records.set(floor, current);
   }
-  Object.assign(seatSync, next);
-  if (changed && state.mode === "register") {
+  Object.assign(seatSync, { status, records });
+  renderUpdatedSeatData();
+  renderSeatSync();
+  if (seatSync.editorMessage) showMessage(ui.storageMessage, seatSync.editorMessage, "error");
+  openRequestedEditor();
+}
+
+function setSeatEditor(canEdit) {
+  seatSync.canEdit = canEdit;
+  if (!canEdit && state.mode === "register") {
     if (state.busy) seatSync.returnToFind = true;
     else changeMode("find");
   }
-  renderUpdatedSeatData();
   renderSeatSync();
-  finishSeatLogin();
+  openRequestedEditor();
 }
 
 function sameSavedPosition(a, b) {
@@ -155,36 +179,21 @@ function mergeLegacySeatData(floor, local, saved) {
   return { layout };
 }
 
-function seatAuthError(error) {
-  switch (error.code) {
-    case "auth/email-already-in-use": return "이미 등록된 이메일입니다. 로그인하세요.";
-    case "auth/invalid-credential":
-    case "auth/user-not-found":
-    case "auth/wrong-password": return "이메일과 비밀번호를 확인하세요.";
-    case "auth/weak-password": return "비밀번호를 6자 이상 입력하세요.";
-    case "auth/invalid-email": return "이메일 주소를 확인하세요.";
-    case "auth/too-many-requests": return "요청이 많습니다. 잠시 후 다시 시도하세요.";
-    default: return "계정에 연결할 수 없습니다. 잠시 후 다시 시도하세요.";
-  }
-}
-
 async function importLegacySeatData() {
-  if (seatSync.status !== "ready" || seatSync.busy || state.busy) return;
+  if (!seatSync.canEdit || seatSync.status !== "ready" || seatSync.busy || state.busy) return;
   const pending = seatDataToImport();
   if (!pending.length) return;
-  const userId = seatSync.user.uid;
   const imported = [];
   const failed = [];
   seatSync.busy = true;
   showMessage(syncUI.message, "기존 데이터를 옮기는 중입니다.");
   renderSeatSync();
   try {
-    for (const { floor, layout, importId } of pending) {
-      if (seatSync.user?.uid !== userId) return;
+    for (const { floor, layout, importId, previousImports = [] } of pending) {
+      if (!seatSync.canEdit) return;
       try {
-        const result = await seatSync.store.updateCloudFloor(userId, floor,
-          saved => mergeLegacySeatData(floor, layout, saved), importId);
-        if (seatSync.user?.uid !== userId) return;
+        const result = await seatSync.store.updateCloudFloor(floor,
+          saved => mergeLegacySeatData(floor, layout, saved), [importId, ...previousImports]);
         if (result.error) {
           failed.push(result.error);
         } else {
@@ -195,7 +204,7 @@ async function importLegacySeatData() {
         failed.push(`${floor}층 데이터를 옮길 수 없습니다. 연결을 확인한 뒤 다시 시도하세요.`);
       }
     }
-    const message = [imported.length ? `${imported.join(", ")} 데이터를 공유 저장으로 옮겼습니다.` : "", ...failed]
+    const message = [imported.length ? `${[...new Set(imported)].join(", ")} 데이터를 공유 저장으로 옮겼습니다.` : "", ...failed]
       .filter(Boolean).join(" ");
     showMessage(syncUI.message, message, failed.length ? "error" : "success");
     renderUpdatedSeatData();
@@ -208,68 +217,32 @@ async function importLegacySeatData() {
 async function startSeatSync() {
   syncUI.open.addEventListener("click", () => openSeatSync());
   syncUI.close.addEventListener("click", () => syncUI.dialog.close());
-  syncUI.dialog.addEventListener("close", () => {
-    syncUI.password.value = "";
-    if (seatSync.resumeRegistration && seatSync.status === "ready") changeMode("register");
-    seatSync.resumeRegistration = false;
-    seatSync.closeAfterLogin = false;
-  });
-  syncUI.auth.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (!seatSync.store || seatSync.busy) return;
-    seatSync.closeAfterLogin = true;
-    seatSync.busy = true;
-    showMessage(syncUI.message, "");
-    renderSeatSync();
-    try {
-      await seatSync.store.authenticate(syncUI.email.value.trim(), syncUI.password.value, event.submitter === syncUI.create);
-      syncUI.password.value = "";
-    } catch (error) {
-      seatSync.closeAfterLogin = false;
-      showMessage(syncUI.message, seatAuthError(error), "error");
-    } finally {
-      seatSync.busy = false;
-      renderSeatSync();
-      finishSeatLogin();
-    }
-  });
-  syncUI.reset.addEventListener("click", async () => {
-    if (!seatSync.store || seatSync.busy || !syncUI.email.reportValidity()) return;
-    seatSync.busy = true;
-    renderSeatSync();
-    try {
-      await seatSync.store.resetPassword(syncUI.email.value.trim());
-      showMessage(syncUI.message, "가입한 이메일로 비밀번호 재설정 안내를 요청했습니다.");
-    } catch (error) {
-      showMessage(syncUI.message, seatAuthError(error), "error");
-    } finally {
-      seatSync.busy = false;
-      renderSeatSync();
-    }
-  });
-  syncUI.logout.addEventListener("click", async () => {
-    if (seatSync.busy || state.busy) return;
-    seatSync.resumeRegistration = false;
-    seatSync.busy = true;
-    renderSeatSync();
-    try {
-      await seatSync.store.leaveAccount();
-      syncUI.dialog.close();
-    } catch {
-      showMessage(syncUI.message, "로그아웃할 수 없습니다. 잠시 후 다시 시도하세요.", "error");
-    } finally {
-      seatSync.busy = false;
-      renderSeatSync();
-    }
-  });
   syncUI.import.addEventListener("click", importLegacySeatData);
 
+  const link = new URL(window.location.href);
+  const editKey = new URLSearchParams(link.hash.slice(1)).get("edit");
+  if (editKey !== null) {
+    link.hash = "";
+    history.replaceState(history.state, "", link);
+  }
+
   renderSeatSync();
-  void scanLegacySeatData();
   try {
-    seatSync.store = await import("./cloud-store.js");
+    seatSync.store = await import("./cloud-store.js?v=common-list");
     seatSync.store.watchLayouts(receiveSeatSync);
+    seatSync.store.watchEditor(setSeatEditor);
   } catch {
-    receiveSeatSync({ user: null, status: "unavailable", records: new Map() });
+    receiveSeatSync({ status: "unavailable", records: new Map() });
+    return;
+  }
+  if (editKey === null) return;
+  try {
+    if (!/^[\w-]{43}$/.test(editKey)) throw new Error("Invalid editor link");
+    await seatSync.store.enableEditor(editKey);
+    seatSync.enterEditor = true;
+    setSeatEditor(true);
+  } catch {
+    seatSync.editorMessage = "편집 링크를 확인하고 다시 열어 주세요.";
+    showMessage(ui.storageMessage, seatSync.editorMessage, "error");
   }
 }

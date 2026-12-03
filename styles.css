@@ -48,9 +48,6 @@ body[data-mode="find"] .header-row { justify-content: center; }
 .sync-dialog::backdrop { background: #25393265; }
 .sync-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
 .sync-heading h2 { font-size: 1.05rem; }
-.sync-dialog input + label { margin-top: 12px; }
-.sync-dialog .text-button { margin-top: 9px; }
-.sync-user { font-size: .9375rem; overflow-wrap: anywhere; }
 .sync-import { margin-block: 12px; padding: 11px; border: 1px solid #d7e6e1; border-radius: 6px; background: #f5faf8; }
 .sync-import .field-message { margin: 0 0 9px; }
 .page { padding-block: 16px 28px; }

@@ -121,7 +121,6 @@ function readLocalSeatData(floor) {
 }
 
 function readSeatData(floor = state.floor) {
-  if (!seatSync.user) return readLocalSeatData(floor);
   const record = seatSync.records.get(floor);
   return record ? validateSeatData(JSON.parse(record.layout), floor) : emptySeatData();
 }
@@ -137,22 +136,26 @@ function refreshSeatData() {
 
 async function updateSeatData(update) {
   const floor = state.floor;
-  const user = seatSync.user;
-  if (!user) return { error: "로그인한 뒤 좌석 정보를 저장할 수 있습니다." };
+  if (!seatSync.canEdit) return { error: "편집 링크를 다시 열어 주세요." };
   if (seatSync.status !== "ready") return { error: "공유 저장에 연결되면 다시 저장하세요." };
-  const result = await seatSync.store.updateCloudFloor(user.uid, floor, saved => {
-    const layout = saved ? validateSeatData(saved, floor) : emptySeatData();
-    const result = update(layout) ?? {};
-    if (result.error) return result;
-    layout.seats.sort((a, b) => codeOrder.compare(a.code, b.code));
-    return { ...result, layout };
-  });
-  if (seatSync.user?.uid !== user.uid) return { error: "로그인 계정이 변경되었습니다." };
-  if (!result.error) {
-    acceptSharedFloor(floor, result.record);
-    if (state.floor === floor) refreshSeatData();
+  try {
+    const result = await seatSync.store.updateCloudFloor(floor, saved => {
+      const layout = saved ? validateSeatData(saved, floor) : emptySeatData();
+      const result = update(layout) ?? {};
+      if (result.error) return result;
+      layout.seats.sort((a, b) => codeOrder.compare(a.code, b.code));
+      return { ...result, layout };
+    });
+    if (!result.error) {
+      acceptSharedFloor(floor, result.record);
+      if (state.floor === floor) refreshSeatData();
+    }
+    return result;
+  } catch (error) {
+    if (error.code !== "permission-denied") throw error;
+    setSeatEditor(false);
+    return { error: "편집 링크 권한을 확인해 주세요." };
   }
-  return result;
 }
 
 function element(tag, className, content) {
@@ -297,7 +300,7 @@ function renderFind() {
     if (matches.length) {
       ui.result.replaceChildren(element("p", "list-summary", `검색 결과 ${matches.length}석`), seatList(matches, locateSeat));
     } else {
-      const message = seatSync.status === "ready" || (seatSync.user && seatSync.records.has(state.floor)) ?
+      const message = seatSync.status === "ready" || seatSync.records.has(state.floor) ?
         "일치하는 좌석이 없습니다." : syncSearchMessage();
       ui.result.replaceChildren(element("p", "empty-copy", message));
     }
@@ -673,8 +676,8 @@ ui.saveSpot.addEventListener("click", async () => {
 
 ui.mode.addEventListener("click", () => {
   if (state.mode === "register") changeMode("find");
-  else if (seatSync.status === "ready") changeMode("register");
-  else openSeatSync(true);
+  else if (seatSync.canEdit && seatSync.status === "ready") changeMode("register");
+  else showMessage(ui.storageMessage, syncSearchMessage(), "error");
 });
 ui.floorToggle.addEventListener("click", () => setFloorMenu(ui.floorList.hidden));
 ui.floorPicker.addEventListener("keydown", event => {
@@ -894,11 +897,6 @@ function renderUpdatedSeatData() {
   renderRegistered();
   renderPins();
 }
-
-window.addEventListener("storage", event => {
-  if (seatSync.user || (event.key !== null && !Object.values(storageKeys()).includes(event.key))) return;
-  renderUpdatedSeatData();
-});
 
 refreshSeatData();
 buildFloorOptions();

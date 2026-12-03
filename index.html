@@ -7,7 +7,7 @@
   <meta name="description" content="층별 도면에서 좌석 번호로 위치를 찾고 좌석을 등록합니다.">
   <title>자리 찾기</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=shared-storage">
+  <link rel="stylesheet" href="styles.css?v=common-list">
   <script defer src="floor-objects.js"></script>
   <script defer src="floor-layouts.js"></script>
   <script defer src="floor-plan.js"></script>
@@ -15,8 +15,8 @@
   <script defer src="assets/floor-chairs.js"></script>
   <script defer src="map-view.js"></script>
   <script defer src="layout-editor.js?v=shared-storage"></script>
-  <script defer src="seat-sync.js"></script>
-  <script defer src="app.js?v=shared-storage"></script>
+  <script defer src="seat-sync.js?v=common-list"></script>
+  <script defer src="app.js?v=common-list"></script>
 </head>
 <body data-mode="find">
   <header class="site-header">
@@ -31,8 +31,8 @@
       </form>
       <h1 class="toolbar-title" id="register-page-title" hidden>좌석 등록</h1>
       <div class="header-actions">
-        <button type="button" class="header-action" id="sync-open" aria-haspopup="dialog">로그인</button>
-        <button type="button" class="header-action" id="switch-mode" aria-label="좌석 등록" title="좌석 등록">
+        <button type="button" class="header-action" id="sync-open" aria-haspopup="dialog" hidden>데이터 이전</button>
+        <button type="button" class="header-action" id="switch-mode" aria-label="좌석 등록" title="좌석 등록" hidden>
           <span class="icon icon-menu" aria-hidden="true"></span><span id="switch-mode-label" hidden>자리 찾기</span>
         </button>
       </div>
@@ -158,28 +158,14 @@
   </main>
   <dialog class="sync-dialog" id="sync-dialog" aria-labelledby="sync-title">
     <div class="sync-heading">
-      <h2 id="sync-title">공유 저장</h2>
+      <h2 id="sync-title">데이터 이전</h2>
       <button type="button" class="icon-button" id="sync-close" aria-label="닫기"><span class="icon icon-close" aria-hidden="true"></span></button>
     </div>
     <p class="field-message" id="sync-connection" role="status" hidden></p>
-    <form id="sync-auth">
-      <label for="sync-email">이메일</label>
-      <input id="sync-email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-      <label for="sync-password">비밀번호</label>
-      <input id="sync-password" type="password" autocomplete="current-password" minlength="6" required>
-      <div class="form-actions">
-        <button type="submit" class="button button-primary" id="sync-login">로그인</button>
-        <button type="submit" class="button button-outline" id="sync-create">계정 만들기</button>
-      </div>
-      <button type="button" class="text-button" id="sync-reset">비밀번호 재설정</button>
-    </form>
-    <div id="sync-connected" hidden>
-      <p class="sync-user" id="sync-user"></p>
-      <div class="sync-import" id="sync-import-panel" hidden>
-        <p class="field-message" id="sync-import-summary"></p>
-        <button type="button" class="button button-primary" id="sync-import">기존 데이터 옮기기</button>
-      </div>
-      <button type="button" class="text-button" id="sync-logout">로그아웃</button>
+    <div class="sync-import" id="sync-import-panel" hidden>
+      <p class="field-message" id="sync-import-summary"></p>
+      <p class="field-message">옮긴 자료는 자리 찾기 사이트에서 누구나 조회할 수 있습니다.</p>
+      <button type="button" class="button button-primary" id="sync-import">기존 데이터 옮기기</button>
     </div>
     <p class="field-message" id="sync-message" role="status" hidden></p>
   </dialog>

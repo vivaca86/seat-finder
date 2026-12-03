@@ -1,68 +1,78 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
 import {
-  browserLocalPersistence, createUserWithEmailAndPassword, indexedDBLocalPersistence, initializeAuth,
-  onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut
+  browserLocalPersistence, indexedDBLocalPersistence, initializeAuth, onAuthStateChanged, signInAnonymously
 } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
 import {
-  collection, doc, getFirestore, onSnapshot, runTransaction
+  collection, doc, getDocsFromServer, getFirestore, onSnapshot, runTransaction, setDoc
 } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const app = initializeApp(firebaseConfig);
-const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+const persistence = [indexedDBLocalPersistence, browserLocalPersistence];
+const app = initializeApp(firebaseConfig, "seat-finder-shared");
+const auth = initializeAuth(app, { persistence });
 const database = getFirestore(app);
-auth.languageCode = "ko";
+const sharedFloors = collection(database, "sites", "seat-finder", "floors");
+let legacyServices;
 
 export function watchLayouts(notify) {
+  let loaded = false;
+  let records = new Map();
+  return onSnapshot(sharedFloors, { includeMetadataChanges: true }, snapshot => {
+    if (!snapshot.metadata.fromCache) loaded = true;
+    if (loaded) records = new Map(snapshot.docs.map(entry => [entry.id, entry.data()]));
+    const status = snapshot.metadata.fromCache ? (loaded || !navigator.onLine ? "offline" : "starting") : "ready";
+    notify({ status, records });
+  }, () => notify({ status: "unavailable", records }));
+}
+
+export function watchEditor(notify) {
   let stop = null;
   return onAuthStateChanged(auth, user => {
     stop?.();
     stop = null;
+    notify(false);
     if (!user) {
-      notify({ user: null, status: "signed-out", records: new Map() });
       return;
     }
-
-    let loaded = false;
-    let records = new Map();
-    notify({ user, status: "connecting", records });
-    const floors = collection(database, "accounts", user.uid, "floors");
-    stop = onSnapshot(floors, { includeMetadataChanges: true }, snapshot => {
-      if (auth.currentUser?.uid !== user.uid) return;
-      if (!snapshot.metadata.fromCache) loaded = true;
-      if (loaded) records = new Map(snapshot.docs.map(entry => [entry.id, entry.data()]));
-      const status = snapshot.metadata.fromCache ? (loaded || !navigator.onLine ? "offline" : "connecting") : "ready";
-      notify({ user, status, records });
-    }, () => {
-      if (auth.currentUser?.uid === user.uid) notify({ user, status: "unavailable", records });
-    });
-  }, () => notify({ user: null, status: "unavailable", records: new Map() }));
+    const reference = doc(database, "seatFinderEditors", user.uid);
+    stop = onSnapshot(reference, { includeMetadataChanges: true }, snapshot => {
+      if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) notify(snapshot.exists());
+    }, () => notify(false));
+  }, () => notify(false));
 }
 
-export function authenticate(email, password, create) {
-  return create ? createUserWithEmailAndPassword(auth, email, password) :
-    signInWithEmailAndPassword(auth, email, password);
+export async function enableEditor(token) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const key = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+  await auth.authStateReady();
+  const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+  await setDoc(doc(database, "seatFinderEditors", user.uid), { key });
 }
 
-export function resetPassword(email) {
-  return sendPasswordResetEmail(auth, email);
+export async function readPreviousLayouts() {
+  if (!legacyServices) {
+    const previousApp = initializeApp(firebaseConfig);
+    legacyServices = { auth: initializeAuth(previousApp, { persistence }), database: getFirestore(previousApp) };
+  }
+  await legacyServices.auth.authStateReady();
+  const user = legacyServices.auth.currentUser;
+  if (!user || user.isAnonymous) return new Map();
+  const floors = collection(legacyServices.database, "accounts", user.uid, "floors");
+  const snapshot = await getDocsFromServer(floors);
+  return new Map(snapshot.docs.map(entry => [entry.id, entry.data()]));
 }
 
-export function leaveAccount() {
-  return signOut(auth);
-}
-
-export function updateCloudFloor(userId, floor, update, importId) {
-  const reference = doc(database, "accounts", userId, "floors", floor);
+export function updateCloudFloor(floor, update, importIds = []) {
+  const reference = doc(sharedFloors, floor);
   return runTransaction(database, async transaction => {
     const existing = (await transaction.get(reference)).data();
     const imports = existing?.imports ?? [];
-    if (importId && imports.includes(importId)) return { alreadyImported: true };
+    if (importIds.length && imports.includes(importIds[0])) return { record: existing };
     const result = update(existing ? JSON.parse(existing.layout) : null);
     if (result.error) return result;
     const record = {
       layout: JSON.stringify(result.layout),
-      imports: importId ? [...imports, importId] : imports,
+      imports: [...new Set([...imports, ...importIds])],
       revision: (existing?.revision ?? 0) + 1
     };
     transaction.set(reference, record);
