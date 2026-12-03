@@ -2,7 +2,7 @@ const syncUI = Object.fromEntries([
   "open", "dialog", "close", "import-panel", "import-summary", "import", "connection", "message"
 ].map(name => [name, document.getElementById(`sync-${name}`)]));
 const editorUI = Object.fromEntries([
-  "dialog", "close", "connection", "form", "link", "submit", "message"
+  "open", "dialog", "close", "connection", "form", "link", "submit", "message"
 ].map(name => [name, document.getElementById(`editor-${name}`)]));
 
 const seatSync = {
@@ -102,6 +102,7 @@ function openSeatSync() {
 
 function renderEditorAccess() {
   const { canEdit, status, unlocking } = seatSync;
+  editorUI.open.hidden = state.mode !== "register" || canEdit !== false;
   editorUI.form.hidden = canEdit !== false && !unlocking;
   editorUI.submit.disabled = unlocking || status !== "ready" || !editorUI.link.value.trim();
 
@@ -111,14 +112,18 @@ function renderEditorAccess() {
   showMessage(editorUI.connection, message);
 }
 
-function ensureSeatEditor() {
-  if (seatSync.canEdit) return true;
-  if (!editorUI.dialog.open) editorUI.dialog.showModal();
-  return false;
-}
-
 function editorKey(link) {
   return new URLSearchParams(link.hash.slice(1)).get("edit");
+}
+
+function takeEditorKeyFromAddress() {
+  const link = new URL(window.location.href);
+  const key = editorKey(link);
+  if (key === null) return null;
+  link.hash = "";
+  history.replaceState(history.state, "", link);
+  changeMode("register");
+  return key;
 }
 
 async function enableSeatEditor(key) {
@@ -127,6 +132,17 @@ async function enableSeatEditor(key) {
   if (seatSync.editorMessage) showMessage(ui.storageMessage, "");
   seatSync.editorMessage = "";
   setSeatEditor(true);
+  if (state.mode === "register") showMessage(ui.spotMessage, "편집 연결 완료", "success");
+}
+
+async function connectEditorAddress(key) {
+  if (key === null) return;
+  try {
+    await enableSeatEditor(key);
+  } catch {
+    seatSync.editorMessage = "편집 링크를 확인하고 다시 열어 주세요.";
+    showMessage(ui.storageMessage, seatSync.editorMessage, "error");
+  }
 }
 
 function clearEditorFormError() {
@@ -169,6 +185,7 @@ function receiveSeatSync({ status, records }) {
 function setSeatEditor(canEdit) {
   seatSync.canEdit = canEdit;
   if (canEdit && editorUI.dialog.open) editorUI.dialog.close();
+  renderRegister();
   renderSeatSync();
 }
 
@@ -265,6 +282,7 @@ async function startSeatSync() {
   syncUI.open.addEventListener("click", () => openSeatSync());
   syncUI.close.addEventListener("click", () => syncUI.dialog.close());
   syncUI.import.addEventListener("click", importLegacySeatData);
+  editorUI.open.addEventListener("click", () => editorUI.dialog.showModal());
   editorUI.close.addEventListener("click", () => editorUI.dialog.close());
   editorUI.dialog.addEventListener("close", () => {
     editorUI.form.reset();
@@ -277,16 +295,8 @@ async function startSeatSync() {
     renderEditorAccess();
   });
 
-  const link = new URL(window.location.href);
-  const editKey = editorKey(link);
-  if (editKey !== null) {
-    link.hash = "";
-    history.replaceState(history.state, "", link);
-    changeMode("register");
-  } else {
-    renderSeatSync();
-  }
-
+  const editKey = takeEditorKeyFromAddress();
+  renderSeatSync();
   try {
     seatSync.store = await import("./cloud-store.js?v=editor-menu");
     seatSync.store.watchLayouts(receiveSeatSync);
@@ -296,11 +306,6 @@ async function startSeatSync() {
     receiveSeatSync({ status: "unavailable", records: new Map() });
     return;
   }
-  if (editKey === null) return;
-  try {
-    await enableSeatEditor(editKey);
-  } catch {
-    seatSync.editorMessage = "편집 링크를 확인하고 다시 열어 주세요.";
-    showMessage(ui.storageMessage, seatSync.editorMessage, "error");
-  }
+  window.addEventListener("hashchange", () => void connectEditorAddress(takeEditorKeyFromAddress()));
+  await connectEditorAddress(takeEditorKeyFromAddress() ?? editKey);
 }

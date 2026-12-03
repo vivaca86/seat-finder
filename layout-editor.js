@@ -78,7 +78,7 @@ function renderLayoutEditor() {
   const edit = state.layoutEdit;
   const selection = selectedLayoutItems();
   const action = edit?.action;
-  const available = state.mode === "register" && !state.draft && !state.spotEdit;
+  const available = state.mode === "register" && (seatSync.canEdit || edit) && !state.draft && !state.spotEdit;
   const properties = Boolean(selection.length && edit.properties);
   const region = Boolean(edit?.region && !action && !properties && !state.busy);
   mapView.setRegionSelecting(region);
@@ -343,7 +343,7 @@ function bindLayoutEditor() {
   layoutUI.toggle.addEventListener("click", () => {
     if (state.busy || state.mode !== "register" || state.draft || state.spotEdit) return;
     const opening = !state.layoutEdit;
-    if (opening && !ensureSeatEditor()) return;
+    if (opening && !seatSync.canEdit) return;
     if (opening) resetLayoutEditor();
     else state.layoutEdit = null;
     presentLayoutChange();

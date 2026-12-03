@@ -137,7 +137,7 @@ function refreshSeatData() {
 
 async function updateSeatData(update) {
   const floor = state.floor;
-  if (!ensureSeatEditor()) return { error: "편집 링크를 연결해 주세요." };
+  if (!seatSync.canEdit) return { error: "상단에서 편집 연결을 완료해 주세요." };
   if (seatSync.status !== "ready") return { error: "공유 저장에 연결되면 다시 저장하세요." };
   try {
     const result = await seatSync.store.updateCloudFloor(floor, saved => {
@@ -155,8 +155,7 @@ async function updateSeatData(update) {
   } catch (error) {
     if (error.code !== "permission-denied") throw error;
     setSeatEditor(false);
-    ensureSeatEditor();
-    return { error: "편집 링크를 다시 연결해 주세요." };
+    return { error: "상단에서 편집 연결을 다시 해 주세요." };
   }
 }
 
@@ -324,10 +323,11 @@ function presentQuery(query) {
 
 function renderRegister() {
   const { draft, spotEdit, confirming, layoutEdit } = state;
+  const editing = state.mode === "register" && seatSync.canEdit;
   const awaitingSpot = Boolean(draft?.areaId);
   const removing = spotEdit?.mode === "remove";
   const removal = removing ? resolveSpotRemoval(spotEdit.point) : null;
-  document.body.classList.toggle("is-point-entry", state.mode === "register" && !confirming);
+  document.body.classList.toggle("is-point-entry", editing && !confirming);
   document.body.classList.toggle("is-placing-spot", spotEdit?.mode === "add");
   ui.registerPanel.hidden = state.mode !== "register" || Boolean(layoutEdit) || (!draft && ui.registerMessage.hidden);
   ui.registeredPanel.hidden = state.mode !== "register" || Boolean(layoutEdit);
@@ -335,7 +335,7 @@ function renderRegister() {
   ui.registerTitle.textContent = confirming ? "삭제 확인" : awaitingSpot ? "좌석 점 지정 필요" : draft?.id ? "좌석 수정" : "번호 입력";
   ui.mapTitle.hidden = !spotEdit;
   ui.mapTitle.textContent = removing ? "좌석 점 삭제" : "좌석 점 추가";
-  ui.spotTools.hidden = state.mode !== "register" || Boolean(spotEdit || draft || layoutEdit);
+  ui.spotTools.hidden = !editing || Boolean(spotEdit || draft || layoutEdit);
   ui.spotActions.hidden = !spotEdit;
   ui.saveSpot.disabled = state.busy || !(removing ? removal : spotEdit?.point);
   ui.saveSpot.textContent = removing ? "이 좌석 삭제" : "이 위치에 추가";
@@ -361,7 +361,7 @@ function renderRegister() {
 
 function renderRegistered() {
   ui.count.textContent = `${state.seats.length}석`;
-  ui.registeredList.replaceChildren(state.seats.length ? seatList(state.seats, editSeat, state.draft?.id) :
+  ui.registeredList.replaceChildren(state.seats.length ? seatList(state.seats, editSeat, state.draft?.id ?? state.selectedId) :
     element("p", "empty-copy", "등록된 좌석이 없습니다."));
 }
 
@@ -486,7 +486,7 @@ function selectDraft(location, value, pointerType) {
 }
 
 function pickSeatLocation(point, pointerType) {
-  if (state.mode !== "register" || state.busy || state.confirming) return;
+  if (state.mode !== "register" || !seatSync.canEdit || state.busy || state.confirming) return;
   if (state.layoutEdit) {
     pickLayoutLocation(point, pointerType);
     return;
@@ -496,7 +496,7 @@ function pickSeatLocation(point, pointerType) {
     return;
   }
   const spot = mapView.seatTargetAt(point);
-  if (!spot || !ensureSeatEditor()) return;
+  if (!spot) return;
   if (state.spotEdit?.mode === "remove") {
     previewSpotRemoval(spot, pointerType);
     return;
@@ -510,10 +510,15 @@ function pickSeatLocation(point, pointerType) {
 
 function editSeat(seat) {
   if (state.busy || state.confirming || state.spotEdit || state.layoutEdit) return;
-  if (!ensureSeatEditor()) return;
   const area = legacyArea(seat.areaId);
   if (area) focusArea(area);
   else mapView.focus(seat);
+  if (!seatSync.canEdit) {
+    state.selectedId = seat.id;
+    renderRegistered();
+    renderPins();
+    return;
+  }
   selectDraft({ ...seat }, seat.code.slice(seat.zone.length), "list");
 }
 
@@ -621,8 +626,7 @@ function finishSpotEdit(message = "") {
 }
 
 function startSpotEdit(mode) {
-  if (state.mode !== "register" || state.draft || state.spotEdit || state.layoutEdit || state.busy) return;
-  if (!ensureSeatEditor()) return;
+  if (state.mode !== "register" || !seatSync.canEdit || state.draft || state.spotEdit || state.layoutEdit || state.busy) return;
   state.spotEdit = { mode, point: null };
   showMessage(ui.registerMessage, "");
   showMessage(ui.spotMessage, "");
